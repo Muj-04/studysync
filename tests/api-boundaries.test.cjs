@@ -16,10 +16,10 @@ test('room leave rejects array-coerced UUIDs before authentication', async () =>
   const { POST } = loadSource('src/app/api/room/leave/route.ts', mocks);
   assert.equal((await POST(request('{"roomId":["11111111-1111-4111-8111-111111111111"]}'))).status, 400);
 });
-test('debug error endpoint is unavailable in production', () => {
-  const old = process.env.NODE_ENV; process.env.NODE_ENV = 'production';
-  try { const { GET } = loadSource('src/app/api/sentry-example-api/route.ts', { ...mocks, '@sentry/nextjs': { logger: { info: () => assert.fail('must not log') } } }); assert.equal(GET().status, 404); }
-  finally { process.env.NODE_ENV = old; }
+test('Sentry example page and debug error endpoint are not shipped', () => {
+  const fs = require('node:fs');
+  assert.equal(fs.existsSync('src/app/api/sentry-example-api'), false);
+  assert.equal(fs.existsSync('src/app/sentry-example-page'), false);
 });
 
 test('body reader bounds streamed bytes without trusting content-length and cancels oversized streams', async () => {

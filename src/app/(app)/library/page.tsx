@@ -13,6 +13,7 @@ import {
 } from '@/lib/supabase/db';
 import type { LibraryDocument } from '@/lib/supabase/db';
 import { setPendingReopenFile } from '@/lib/pendingReopenFile';
+import { displayDocumentName } from '@/lib/documentName';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 
 /**
@@ -51,6 +52,10 @@ function formatStudyTime(seconds: number): string {
   const rem = m % 60;
   return rem > 0 ? `${h}h ${rem}m` : `${h}h`;
 }
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const docCountLabel = (doc: { pageCount?: number | null; voiceNoteCount: number; textNoteCount: number; drawingCount: number }) =>
+  doc.pageCount ? plural(doc.pageCount, 'page') : plural(doc.voiceNoteCount + doc.textNoteCount + doc.drawingCount, 'note');
 
 type SortKey = 'recent' | 'name' | 'notes' | 'study';
 
@@ -271,7 +276,7 @@ function ReopenModal({ doc, onClose }: { doc: LibraryDocument; onClose: () => vo
           <div style={{ minWidth: 0 }}>
             <p style={{ margin: '0 0 2px', fontSize: 13, fontWeight: 600, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{doc.name}</p>
             <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-3)' }}>
-              {doc.voiceNoteCount} recordings · {doc.drawingCount} drawings · {doc.textNoteCount} notes
+              {plural(doc.voiceNoteCount, 'recording')} · {plural(doc.drawingCount, 'drawing')} · {plural(doc.textNoteCount, 'note')}
             </p>
           </div>
         </div>
@@ -386,7 +391,7 @@ function DocCard({
           fontSize: 11.5, color: 'var(--text-3)',
         }}>
           <FileText size={11} style={{ flexShrink: 0 }} />
-          {doc.pageCount ? `${doc.pageCount} pages` : `${doc.voiceNoteCount + doc.textNoteCount + doc.drawingCount} notes`}
+          {docCountLabel(doc)}
           {' · '}
           {timeAgo(doc.updatedAt)}
         </p>
@@ -513,7 +518,7 @@ function DocRow({
           fontSize: 11.5, color: 'var(--text-3)',
         }}>
           <FileText size={10} style={{ flexShrink: 0 }} />
-          {doc.pageCount ? `${doc.pageCount} pages` : `${doc.voiceNoteCount + doc.textNoteCount + doc.drawingCount} notes`}
+          {docCountLabel(doc)}
           {' · '}
           {timeAgo(doc.updatedAt)}
         </p>
@@ -711,7 +716,7 @@ export default function LibraryPage() {
   // Fetch
   useEffect(() => {
     fetchLibraryDocuments().then(async (data) => {
-      setDocs(data);
+      setDocs(data.map((d) => ({ ...d, name: displayDocumentName(d.id, d.name) })));
       const ids = data.map((d) => d.id);
       const [tags, allT, favs, study] = await Promise.all([
         getDocumentTagsMap(ids),

@@ -57,7 +57,15 @@ export async function requireDocumentGeneration(ownerId: string, documentId: str
 /** Only explicit document opening/recovery registers a new identity. Tombstones win in SQL. */
 export async function registerDocument(ownerId: string, doc: { id: string; name: string; type: string; pageCount?: number }): Promise<string> {
   const existing = await remoteDocument(ownerId, doc.id);
-  if (existing) return existing;
+  if (existing) {
+    // Older uploads were registered without a page count; fill it in once.
+    if (doc.pageCount) {
+      await createClient().from('documents').update({ page_count: doc.pageCount })
+        .match({ id: doc.id, user_id: ownerId }).is('page_count', null)
+        .then(({ error }) => { if (error) console.warn('[documents] page count backfill skipped:', error.message); });
+    }
+    return existing;
+  }
   const generation = knownDocumentGeneration(ownerId, doc.id) ?? crypto.randomUUID();
   remember(ownerId, doc.id, generation);
   await assertDocumentOwner(ownerId);

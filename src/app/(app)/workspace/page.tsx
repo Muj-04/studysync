@@ -254,7 +254,7 @@ export default function WorkspacePage() {
   // ── Hooks ─────────────────────────────────────────────────────────────────
   const {
     documents, activeDocument, activeDocumentId,
-    isLoading, addDocument, removeDocument, updateDocumentId, reorderDocuments, setActiveDocument, goToPage,
+    isLoading, isRestoring, addDocument, removeDocument, updateDocumentId, reorderDocuments, setActiveDocument, goToPage,
   } = usePDF({ ownerId: userId });
   const {
     notes: voiceNotes,
@@ -962,7 +962,7 @@ export default function WorkspacePage() {
     }
     let anyRestored = false;
     for (const f of files) {
-      const { isRestored, id: docId } = await addDocument(f);
+      const { isRestored, id: docId, pageCount } = await addDocument(f);
       if (isRestored) anyRestored = true;
       if (userIdRef.current) {
         if (docId) {
@@ -970,6 +970,7 @@ export default function WorkspacePage() {
             id: docId,
             name: f.name.replace(/\.(pdf|pptx)$/i, ''),
             type: f.name.toLowerCase().endsWith('.pptx') ? 'pptx' : 'pdf',
+            pageCount,
           }).catch(error => showToast(error instanceof Error ? error.message : 'Document registration failed; source retained locally.'));
         }
       }
@@ -1357,7 +1358,15 @@ export default function WorkspacePage() {
         />
       )}
 
-      {documents.length === 0 ? (
+      {documents.length === 0 && isRestoring ? (
+
+        /* ══ Restoring previously opened documents ══ */
+        <div className="flex-1 flex flex-col items-center justify-center gap-3" style={{ background: 'var(--bg-app)' }} role="status" aria-live="polite">
+          <div className="spinner" style={{ width: 22, height: 22, borderRadius: '50%', border: '2px solid var(--border-strong)', borderTopColor: 'var(--accent)' }} />
+          <p style={{ fontSize: 13, color: 'var(--text-2)' }}>Opening your documents…</p>
+        </div>
+
+      ) : documents.length === 0 ? (
 
         /* ══ Empty state ══ */
         <div

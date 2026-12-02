@@ -31,12 +31,27 @@ test('successful hydration admits present clean scopes but keeps missing cached 
  assert.equal(f.outbox.stageDocumentWrite(f.scope,[{canvas_data:'new edit'}]).expectedRevision,5);
  assert.equal(f.outbox.stageDocumentWrite({...f.scope,pageKey:'2'},[{canvas_data:'stale'}]).expectedRevision,null);
 });
-test('bookmark merge with local-only marks cannot certify the merged replacement',()=>{
- const f=setup(); f.data.set('bookmarks',{doc:[{id:'deleted'}]});
+test('bookmarks are certified after hydration even with cached local-only marks',()=>{
+ // Holding the scope back deadlocked bookmark saving for the document forever.
+ // The workspace merges local-only marks, so the next save carries them.
+ const f=setup(); f.data.set('bookmarks',{doc:[{id:'local-only'}]});
  const scope={...f.scope,collection:'bookmarks',pageKey:''};
  const batch=f.hydration.beginDocumentHydration('A','doc',['bookmarks']);
  batch.accept('bookmarks',[{id:'remote'}],()=>f.outbox.observeDocumentCollection(scope,5)); batch.complete();
- assert.equal(f.outbox.stageDocumentWrite(scope,[{id:'deleted'},{id:'remote'}]).expectedRevision,null);
+ const write=f.outbox.stageDocumentWrite(scope,[{id:'local-only'},{id:'remote'}]);
+ assert.equal(write.expectedRevision,5); assert.equal(write.status,'pending');
+});
+
+test('after a reload, a write with a known revision supersedes older blocked writes for the scope',()=>{
+ const f=setup(); const scope={...f.scope,collection:'bookmarks',pageKey:''};
+ const blocked=f.outbox.stageDocumentWrite(scope,[{id:'first'}]);
+ assert.equal(blocked.status,'blocked');
+ // New page load: fresh module state, same browser storage.
+ const outbox=loadSource('src/lib/documentOutbox.ts',f.mocks,new Map());
+ outbox.observeDocumentCollection(scope,3);
+ const next=outbox.stageDocumentWrite(scope,[{id:'first'},{id:'second'}]);
+ assert.equal(next.status,'pending'); assert.equal(next.expectedRevision,3);
+ assert.deepEqual(outbox.listDocumentWrites('A').map(w=>w.writeId),[next.writeId],'the blocked write no longer heads the queue');
 });
 
 test('filtered empty drawing rows do not certify the retained cached drawing',()=>{

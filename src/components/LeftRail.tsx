@@ -11,6 +11,8 @@ import { effectivePlanLimits, type Plan } from '@/lib/planLimits';
 import { getMyPrivateProfile } from '@/lib/supabase/profiles';
 import BrandMark from '@/components/BrandMark';
 import Wordmark from '@/components/Wordmark';
+import { useLanguage } from '@/contexts/LanguageContext';
+import type { TranslationKey } from '@/lib/i18n';
 
 /**
  * Shared left navigation rail used by the (app) route group. Replaces
@@ -24,22 +26,23 @@ import Wordmark from '@/components/Wordmark';
  */
 
 const STUDY_ITEMS = [
-  { href: '/dashboard',  label: 'Dashboard',  Icon: LayoutDashboard },
-  { href: '/workspace',  label: 'Workspace',  Icon: Files },
-  { href: '/library',    label: 'Library',    Icon: BookOpen },
-  { href: '/flashcards', label: 'Flashcards', Icon: Layers },
+  { href: '/dashboard',  labelKey: 'nav_dashboard',  Icon: LayoutDashboard },
+  { href: '/workspace',  labelKey: 'nav_workspace',  Icon: Files },
+  { href: '/library',    labelKey: 'nav_library',    Icon: BookOpen },
+  { href: '/flashcards', labelKey: 'nav_flashcards', Icon: Layers },
 ] as const;
 
 const COLLABORATE_ITEMS = [
-  { href: '/study-rooms', label: 'Study Rooms', Icon: Video },
-  { href: '/friends',     label: 'Friends',     Icon: Users },
-  { href: '/community',   label: 'Community',   Icon: MessageCircle },
+  { href: '/study-rooms', labelKey: 'nav_study_rooms', Icon: Video },
+  { href: '/friends',     labelKey: 'nav_friends',     Icon: Users },
+  { href: '/community',   labelKey: 'nav_community',   Icon: MessageCircle },
 ] as const;
 
 const COLLAPSED_STORAGE_KEY = 'studysync_main_sidebar_collapsed';
 
 export default function LeftRail() {
   const pathname = usePathname() ?? '';
+  const { t } = useLanguage();
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
@@ -130,12 +133,12 @@ export default function LeftRail() {
         aria-label="Main navigation"
         style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: collapsed ? '0 10px' : '0 12px', minHeight: 0 }}
       >
-        <RailSection label="Study"        items={STUDY_ITEMS}        pathname={pathname} collapsed={collapsed} />
-        <RailSection label="Collaborate"  items={COLLABORATE_ITEMS}  pathname={pathname} collapsed={collapsed} />
+        <RailSection label={t('rail_study')} items={STUDY_ITEMS}        pathname={pathname} collapsed={collapsed} />
+        <RailSection label={t('rail_collaborate')} items={COLLABORATE_ITEMS}  pathname={pathname} collapsed={collapsed} />
 
         <div style={{ height: collapsed ? 8 : 14 }} />
-        <RailItem href="/settings" label="Settings" Icon={Settings} pathname={pathname} collapsed={collapsed} />
-        <RailItem href="/pricing" label="Pricing" Icon={CreditCard} pathname={pathname} collapsed={collapsed} />
+        <RailItem href="/settings" label={t('nav_settings')} Icon={Settings} pathname={pathname} collapsed={collapsed} />
+        <RailItem href="/pricing" label={t('nav_pricing')} Icon={CreditCard} pathname={pathname} collapsed={collapsed} />
       </nav>
 
       {/* Bottom usage widgets */}
@@ -188,10 +191,11 @@ function RailSection({
   label, items, pathname, collapsed,
 }: {
   label: string;
-  items: ReadonlyArray<{ href: string; label: string; Icon: React.ElementType }>;
+  items: ReadonlyArray<{ href: string; labelKey: TranslationKey; Icon: React.ElementType }>;
   pathname: string;
   collapsed: boolean;
 }) {
+  const { t } = useLanguage();
   return (
     <div style={{ marginBottom: collapsed ? 10 : 8 }}>
       {!collapsed && (
@@ -208,7 +212,7 @@ function RailSection({
       )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
         {items.map((it) => (
-          <RailItem key={it.href} {...it} pathname={pathname} collapsed={collapsed} />
+          <RailItem key={it.href} href={it.href} Icon={it.Icon} label={t(it.labelKey)} pathname={pathname} collapsed={collapsed} />
         ))}
       </div>
     </div>
@@ -270,6 +274,7 @@ function RailItem({
 // Both queries are RLS-scoped to the caller; we don't need plan/billing here.
 
 function UsageWidget({ kind, collapsed }: { kind: 'ai' | 'study'; collapsed: boolean }) {
+  const { t } = useLanguage();
   const [data, setData] = useState<{ value: number; max: number } | null>(null);
 
   useEffect(() => {
@@ -325,9 +330,9 @@ function UsageWidget({ kind, collapsed }: { kind: 'ai' | 'study'; collapsed: boo
     return (
       <Widget
         Icon={Sparkles}
-        label="AI Usage"
+        label={t('rail_ai_usage')}
         right={display}
-        sub="This month"
+        sub={t('rail_this_month')}
         ratio={ratio}
         barColor="var(--accent)"
         collapsed={collapsed}
@@ -344,9 +349,9 @@ function UsageWidget({ kind, collapsed }: { kind: 'ai' | 'study'; collapsed: boo
   return (
     <Widget
       Icon={Clock}
-      label="Study Time"
+      label={t('rail_study_time')}
       right={display}
-      sub="This week"
+      sub={t('rail_this_week')}
       ratio={ratio}
       barColor="var(--green)"
       collapsed={collapsed}

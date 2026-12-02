@@ -672,7 +672,7 @@ export default function RoomClient({ roomId }: { roomId: string }) {
     setErrorMsg(t('room_ended_redirect'));
     setStatus('error');
     setTimeout(() => router.replace('/workspace'), 3000);
-  }, [router]);
+  }, [router, t]);
 
   const {
     broadcastDrawing, broadcastBlankDrawing, broadcastStroke,

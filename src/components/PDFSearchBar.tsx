@@ -87,7 +87,7 @@ export default function PDFSearchBar({
         onChange={(e) => onQueryChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') { onClose(); return; }
-          if (e.key === 'Enter') { e.shiftKey ? onPrev() : onNext(); }
+          if (e.key === 'Enter') { if (e.shiftKey) onPrev(); else onNext(); }
         }}
         placeholder="Search in PDF…"
         className="app-input"

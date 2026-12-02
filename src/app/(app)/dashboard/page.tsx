@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { FileText, Mic, Bookmark as BookmarkIcon, Play, ArrowRight, BookOpen, MessageSquare } from 'lucide-react';
+import { FileText, Mic, Bookmark as BookmarkIcon, Play, ArrowRight, BookOpen, MessageSquare, PenLine } from 'lucide-react';
 import { fetchDashboardData, fetchSessionState, loadUserPreferences, getStudyStreak } from '@/lib/supabase/db';
 import { applyPreferences } from '@/lib/preferences';
 import { storageSet, KEYS } from '@/lib/storage';
@@ -14,6 +14,7 @@ interface DocEntry {
   voiceNoteCount: number;
   textNoteCount: number;
   bookmarkCount: number;
+  drawingCount: number;
 }
 
 interface BookmarkEntry {
@@ -177,7 +178,7 @@ export default function DashboardPage() {
                         {t('dash_no_docs')}
                       </p>
                     </div>
-                  ) : docs.map((doc) => (
+                  ) : docs.slice(0, 10).map((doc) => (
                     <a
                       key={doc.id}
                       href="/workspace"
@@ -220,7 +221,12 @@ export default function DashboardPage() {
                               <BookmarkIcon size={9} style={{ color: '#f59e0b' }} /> {doc.bookmarkCount}
                             </span>
                           )}
-                          {doc.voiceNoteCount === 0 && doc.textNoteCount === 0 && doc.bookmarkCount === 0 && (
+                          {doc.drawingCount > 0 && (
+                            <span style={{ fontSize: 10.5, color: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 3 }} title="Pages with drawings or highlights">
+                              <PenLine size={9} style={{ color: '#f472b6' }} /> {doc.drawingCount}
+                            </span>
+                          )}
+                          {doc.voiceNoteCount === 0 && doc.textNoteCount === 0 && doc.bookmarkCount === 0 && doc.drawingCount === 0 && (
                             <span style={{ fontSize: 10.5, color: 'var(--text-3)' }}>{t('lib_no_annotations')}</span>
                           )}
                         </div>

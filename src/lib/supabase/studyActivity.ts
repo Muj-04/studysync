@@ -1,3 +1,4 @@
+import { displayDocumentName } from '@/lib/documentName';
 import { requireDocumentGeneration, assertDocumentOwner } from './documentProtocol';
 import { enqueueDocumentWrite } from '@/lib/persistence/documentQueue';
 import { createSerialQueue } from '@/lib/persistence/serialQueue';
@@ -30,36 +31,40 @@ export async function fetchDashboardData() {
   const uid = await userId();
   if (!uid) return null;
 
-  const [docsRes, voiceRes, textRes, bookmarksRes] = await Promise.all([
-    sb().from('documents').select('id, name').eq('user_id', uid),
-    sb().from('voice_notes').select('id, document_id').eq('user_id', uid),
-    sb().from('text_notes').select('id, document_id').eq('user_id', uid),
-    sb().from('bookmarks').select('id, document_id, virtual_index, label').eq('user_id', uid),
+  // Most recently touched documents first; counts only include rows of each
+  // document's current generation (older copies of a re-added file don't count).
+  const [docsRes, voiceRes, textRes, bookmarksRes, drawingsRes] = await Promise.all([
+    sb().from('documents').select('id, name, generation, updated_at').eq('user_id', uid).order('updated_at', { ascending: false }),
+    sb().from('voice_notes').select('id, document_id, document_generation').eq('user_id', uid),
+    sb().from('text_notes').select('id, document_id, document_generation').eq('user_id', uid),
+    sb().from('bookmarks').select('id, document_id, document_generation, virtual_index, label, created_at').eq('user_id', uid).order('created_at', { ascending: false }),
+    sb().from('drawings').select('id, document_id, document_generation').eq('user_id', uid),
   ]);
 
   const docs = docsRes.data ?? [];
-  const voiceNotes = voiceRes.data ?? [];
-  const textNotes = textRes.data ?? [];
-  const bookmarks = bookmarksRes.data ?? [];
-
+  const generationOf: Record<string, string | null> = {};
   const docIdToName: Record<string, string> = {};
-  docs.forEach((d) => { docIdToName[d.id] = d.name; });
+  docs.forEach((d) => { generationOf[d.id] = d.generation ?? null; docIdToName[d.id] = displayDocumentName(d.id, d.name); });
+  const current = <T extends { document_id: string; document_generation?: string | null }>(rows: T[] | null) =>
+    (rows ?? []).filter((r) => r.document_id in generationOf
+      && (!generationOf[r.document_id] || !r.document_generation || r.document_generation === generationOf[r.document_id]));
+  const countBy = (rows: { document_id: string }[]) => rows.reduce<Record<string, number>>((acc, r) => {
+    acc[r.document_id] = (acc[r.document_id] ?? 0) + 1; return acc; }, {});
 
-  const voiceCountByDoc: Record<string, number> = {};
-  voiceNotes.forEach((n) => { voiceCountByDoc[n.document_id] = (voiceCountByDoc[n.document_id] ?? 0) + 1; });
-
-  const textCountByDoc: Record<string, number> = {};
-  textNotes.forEach((n) => { textCountByDoc[n.document_id] = (textCountByDoc[n.document_id] ?? 0) + 1; });
-
-  const bookmarkCountByDoc: Record<string, number> = {};
-  bookmarks.forEach((b) => { bookmarkCountByDoc[b.document_id] = (bookmarkCountByDoc[b.document_id] ?? 0) + 1; });
+  const voiceNotes = current(voiceRes.data);
+  const textNotes = current(textRes.data);
+  const bookmarks = current(bookmarksRes.data);
+  const drawings = current(drawingsRes.data);
+  const voiceCountByDoc = countBy(voiceNotes), textCountByDoc = countBy(textNotes);
+  const bookmarkCountByDoc = countBy(bookmarks), drawingCountByDoc = countBy(drawings);
 
   return {
     docs: docs.map((d) => ({
-      id: d.id, name: d.name,
+      id: d.id, name: docIdToName[d.id],
       voiceNoteCount: voiceCountByDoc[d.id] ?? 0,
       textNoteCount: textCountByDoc[d.id] ?? 0,
       bookmarkCount: bookmarkCountByDoc[d.id] ?? 0,
+      drawingCount: drawingCountByDoc[d.id] ?? 0,
     })),
     totalVoiceNotes: voiceNotes.length,
     totalTextNotes: textNotes.length,
