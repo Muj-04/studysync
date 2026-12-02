@@ -12,13 +12,10 @@ export const KEYS = {
   PAGE_IMAGES:      'studysync_page_images',
   // Settings page preferences
   FONT_SIZE:        'studysync_font_size',
-  ACCENT_COLOR:     'studysync_accent_color',
   VIEW_MODE:        'studysync_view_mode',
   DEFAULT_ZOOM:     'studysync_default_zoom',
   DEFAULT_BG:       'studysync_default_bg',
   NOTIF_ROOM_JOIN:  'studysync_notif_room_join',
-  BG_COLOR:         'studysync_bg_color',
-  SIDEBAR_COLOR:    'studysync_sidebar_color',
   FONT_FAMILY:      'studysync_font_family',
 } as const;
 

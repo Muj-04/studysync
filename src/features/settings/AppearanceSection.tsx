@@ -1,12 +1,11 @@
 'use client';
 import { useEffect, useState, useCallback } from 'react';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { Sun, Moon, Check, Globe2 } from 'lucide-react';
+import { Sun, Moon, Globe2 } from 'lucide-react';
 import { KEYS, storageGet, storageSet } from '@/lib/storage';
 import { loadUserPreferences, saveUserPreferences, getUserSettings, saveUserSettings } from '@/lib/supabase/db';
-import { applyPreferences, ACCENT_PRESETS, FONT_STACKS } from '@/lib/preferences';
+import { applyPreferences, FONT_STACKS } from '@/lib/preferences';
 import { Divider, FieldLabel, SectionTitle, SubLabel, ChipRow, Chip } from './controls';
-import { ColorPickerField } from './ColorPickerField';
 
 export function AppearanceSection() {
   const { lang: language, setLang, t } = useLanguage();
@@ -15,14 +14,6 @@ export function AppearanceSection() {
   const [isDark, setIsDark] = useState(true);
   const [fontSize, setFontSize]     = useState<'small' | 'medium' | 'large'>('medium');
   const [fontFamily, setFontFamily] = useState<'default' | 'serif' | 'mono'>('default');
-  const [accent, setAccent]         = useState<string>('Blue');
-  const [customAccent, setCustomAccent] = useState('#2563eb');
-  const [bgColor, setBgColor]       = useState('#000000');
-  const [sidebarColor, setSidebarColor] = useState('#0a0a0a');
-
-  // Defaults depend on theme
-  const defaultBg      = isDark ? '#000000' : '#f5f5f5';
-  const defaultSidebar = isDark ? '#0a0a0a' : '#ffffff';
 
   // Load from Supabase on mount
   useEffect(() => {
@@ -34,11 +25,6 @@ export function AppearanceSection() {
       setIsDark(dark);
       setFontSize((prefs?.font_size ?? storageGet<string>(KEYS.FONT_SIZE) ?? 'medium') as 'small' | 'medium' | 'large');
       setFontFamily((prefs?.font_family ?? storageGet<string>(KEYS.FONT_FAMILY) ?? 'default') as 'default' | 'serif' | 'mono');
-      const ac = prefs?.accent_color ?? storageGet<string>(KEYS.ACCENT_COLOR) ?? 'Purple';
-      setAccent(ac);
-      if (ac.startsWith('#')) setCustomAccent(ac);
-      setBgColor(prefs?.bg_color ?? storageGet<string>(KEYS.BG_COLOR) ?? (dark ? '#000000' : '#fafaf9'));
-      setSidebarColor(prefs?.sidebar_color ?? storageGet<string>(KEYS.SIDEBAR_COLOR) ?? (dark ? '#0a0a0a' : '#f3f4f6'));
       setLoading(false);
     });
   }, [setLang]);
@@ -67,50 +53,6 @@ export function AppearanceSection() {
     applyPreferences({ fontFamily: ff });
     save({ font_family: ff });
   }, [save]);
-
-  const handleAccentPreset = useCallback((key: string) => {
-    setAccent(key);
-    storageSet(KEYS.ACCENT_COLOR, key);
-    applyPreferences({ accentColor: key });
-    save({ accent_color: key });
-  }, [save]);
-
-  const handleCustomAccent = useCallback((hex: string) => {
-    setCustomAccent(hex);
-    setAccent(hex);
-    storageSet(KEYS.ACCENT_COLOR, hex);
-    applyPreferences({ accentColor: hex });
-    save({ accent_color: hex });
-  }, [save]);
-
-  const handleBgColor = useCallback((hex: string) => {
-    setBgColor(hex);
-    storageSet(KEYS.BG_COLOR, hex);
-    applyPreferences({ bgColor: hex });
-    save({ bg_color: hex });
-  }, [save]);
-
-  const handleBgReset = useCallback(() => {
-    setBgColor(defaultBg);
-    storageSet(KEYS.BG_COLOR, null);
-    document.documentElement.style.removeProperty('--bg-app');
-    save({ bg_color: null });
-  }, [defaultBg, save]);
-
-  const handleSidebarColor = useCallback((hex: string) => {
-    setSidebarColor(hex);
-    storageSet(KEYS.SIDEBAR_COLOR, hex);
-    applyPreferences({ sidebarColor: hex });
-    save({ sidebar_color: hex });
-  }, [save]);
-
-  const handleSidebarReset = useCallback(() => {
-    setSidebarColor(defaultSidebar);
-    storageSet(KEYS.SIDEBAR_COLOR, null);
-    document.documentElement.style.removeProperty('--bg-panel');
-    document.documentElement.style.removeProperty('--bg-sidebar');
-    save({ sidebar_color: null });
-  }, [defaultSidebar, save]);
 
   const handleLanguage = useCallback((lang: 'en' | 'ar') => {
     setLang(lang);
@@ -158,28 +100,6 @@ export function AppearanceSection() {
         </ChipRow>
       </div>
 
-      {/* ── Background color ── */}
-      <div style={{ marginBottom: 24 }}>
-        <ColorPickerField
-          label={t('set_app_bg_color')}
-          value={bgColor}
-          onChange={handleBgColor}
-          onReset={handleBgReset}
-          sub={t('set_app_bg_hint')}
-        />
-      </div>
-
-      {/* ── Sidebar color ── */}
-      <div style={{ marginBottom: 24 }}>
-        <ColorPickerField
-          label={t('set_app_panel_color')}
-          value={sidebarColor}
-          onChange={handleSidebarColor}
-          onReset={handleSidebarReset}
-          sub={t('set_app_panel_hint')}
-        />
-      </div>
-
       <Divider />
 
       {/* ── Font size ── */}
@@ -208,43 +128,6 @@ export function AppearanceSection() {
         <SubLabel>{t('set_app_font_hint')}</SubLabel>
       </div>
 
-      <Divider />
-
-      {/* ── Accent color ── */}
-      <div>
-        <FieldLabel>{t('set_app_accent')}</FieldLabel>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-          {Object.entries(ACCENT_PRESETS).map(([key, c]) => {
-            const isActive = accent === key;
-            return (
-              <button
-                key={key}
-                title={key}
-                onClick={() => handleAccentPreset(key)}
-                style={{
-                  width: 32, height: 32, borderRadius: '50%',
-                  background: c.base, border: 'none', cursor: 'pointer',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  boxShadow: isActive ? `0 0 0 3px var(--bg-app), 0 0 0 5px ${c.base}` : 'none',
-                  transition: 'box-shadow 0.15s',
-                }}
-              >
-                {isActive && <Check size={14} color="#fff" strokeWidth={3} />}
-              </button>
-            );
-          })}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 12, color: 'var(--text-3)', fontWeight: 500 }}>{t('set_app_custom')}</span>
-          <ColorPickerField
-            label=""
-            value={customAccent}
-            onChange={handleCustomAccent}
-            onReset={() => { handleAccentPreset('Blue'); setCustomAccent('#2563eb'); }}
-          />
-        </div>
-        <SubLabel>{t('set_app_accent_hint')}</SubLabel>
-      </div>
     </div>
   );
 }

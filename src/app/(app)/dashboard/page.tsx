@@ -57,18 +57,12 @@ export default function DashboardPage() {
     // Load and apply cross-device preferences from Supabase
     loadUserPreferences().then((prefs) => {
       if (!prefs) return;
-      if (prefs.accent_color) storageSet(KEYS.ACCENT_COLOR, prefs.accent_color);
       if (prefs.font_size)    storageSet(KEYS.FONT_SIZE, prefs.font_size);
       if (prefs.font_family)  storageSet(KEYS.FONT_FAMILY, prefs.font_family);
-      if (prefs.bg_color !== undefined) storageSet(KEYS.BG_COLOR, prefs.bg_color);
-      if (prefs.sidebar_color !== undefined) storageSet(KEYS.SIDEBAR_COLOR, prefs.sidebar_color);
       if (prefs.theme)        storageSet(KEYS.THEME, prefs.theme);
       applyPreferences({
         theme:        (prefs.theme as 'dark' | 'light') ?? undefined,
         fontSize:     (prefs.font_size as 'small' | 'medium' | 'large') ?? undefined,
-        accentColor:  prefs.accent_color ?? undefined,
-        bgColor:      prefs.bg_color,
-        sidebarColor: prefs.sidebar_color,
         fontFamily:   (prefs.font_family as 'default' | 'serif' | 'mono') ?? undefined,
       });
     });

@@ -60,9 +60,6 @@ export default function SettingsPage() {
       applyPreferences({
         theme:        (prefs.theme as 'dark' | 'light') ?? undefined,
         fontSize:     (prefs.font_size as 'small' | 'medium' | 'large') ?? undefined,
-        accentColor:  prefs.accent_color ?? undefined,
-        bgColor:      prefs.bg_color,
-        sidebarColor: prefs.sidebar_color,
         fontFamily:   (prefs.font_family as 'default' | 'serif' | 'mono') ?? undefined,
       });
     });

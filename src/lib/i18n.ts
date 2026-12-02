@@ -192,10 +192,6 @@ const en = {
   set_app_theme: 'Theme',
   set_app_light: 'Light',
   set_app_dark: 'Dark',
-  set_app_bg_color: 'Background color',
-  set_app_bg_hint: 'The main app background. Click the swatch to open the color picker.',
-  set_app_panel_color: 'Panel / sidebar color',
-  set_app_panel_hint: 'Used for sidebars, headers, and floating panels.',
   set_app_font_size: 'Font size',
   set_app_small: 'Small',
   set_app_medium: 'Medium',
@@ -206,9 +202,6 @@ const en = {
   set_app_font_serif: 'Serif',
   set_app_font_mono: 'Mono',
   set_app_font_hint: 'Default (Geist) · Serif (Georgia) · Mono (JetBrains Mono)',
-  set_app_accent: 'Accent color',
-  set_app_custom: 'Custom:',
-  set_app_accent_hint: 'Changes buttons, links, and highlights throughout the app. Synced across devices.',
   set_app_reset: 'Reset',
 
   // ── Settings — Study ──
@@ -797,10 +790,6 @@ const ar: typeof en = {
   set_app_theme: 'المظهر',
   set_app_light: 'فاتح',
   set_app_dark: 'داكن',
-  set_app_bg_color: 'لون الخلفية',
-  set_app_bg_hint: 'الخلفية الرئيسية للتطبيق. انقر على المربع الملون لفتح منتقي الألوان.',
-  set_app_panel_color: 'لون اللوحة / الشريط الجانبي',
-  set_app_panel_hint: 'يُستخدم للأشرطة الجانبية والرؤوس واللوحات العائمة.',
   set_app_font_size: 'حجم الخط',
   set_app_small: 'صغير',
   set_app_medium: 'متوسط',
@@ -811,9 +800,6 @@ const ar: typeof en = {
   set_app_font_serif: 'مزخرف',
   set_app_font_mono: 'أحادي المسافة',
   set_app_font_hint: 'افتراضي (Geist) · مزخرف (Georgia) · أحادي (JetBrains Mono)',
-  set_app_accent: 'لون التمييز',
-  set_app_custom: 'مخصص:',
-  set_app_accent_hint: 'يغير الأزرار والروابط والتمييزات في التطبيق. متزامن عبر الأجهزة.',
   set_app_reset: 'إعادة تعيين',
 
   // ── Settings — Study ──

@@ -5,9 +5,6 @@ import { sb, userId } from './dbShared';
 export interface DbUserPreferences {
   theme?: string;
   font_size?: string;
-  accent_color?: string;
-  bg_color?: string | null;
-  sidebar_color?: string | null;
   font_family?: string;
   view_mode?: string;
   default_zoom?: number;
