@@ -1,4 +1,5 @@
 'use client';
+import { writeCache } from '@/lib/storagePressure';
 import { retainDocumentSnapshot, releaseDocumentSnapshot } from '@/lib/documentRecovery';
 import { markDocumentCollectionEdited } from '@/lib/documentOutbox';
 import { useState, useCallback, useEffect, useRef } from 'react';
@@ -46,7 +47,7 @@ export function useBlankPages(expectedOwner?: string | null) {
 
   const commit = useCallback((pages: BlankPage[], docId?: string) => {
     blankPagesRef.current = pages;
-    storageSet(KEYS.BLANK_PAGES, pages);
+    writeCache(KEYS.BLANK_PAGES, pages);
     setBlankPages(pages);
     if (docId) {
       const docPages = pages.filter(page => page.documentId === docId);
