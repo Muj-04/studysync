@@ -9,6 +9,8 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { effectivePlanLimits, type Plan } from '@/lib/planLimits';
 import { getMyPrivateProfile } from '@/lib/supabase/profiles';
+import BrandMark from '@/components/BrandMark';
+import Wordmark from '@/components/Wordmark';
 
 /**
  * Shared left navigation rail used by the (app) route group. Replaces
@@ -104,27 +106,10 @@ export default function LeftRail() {
             textDecoration: 'none',
           }}
         >
-          <div
-            style={{
-              width: 30,
-              height: 30,
-              borderRadius: 7,
-              background: 'var(--accent)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#fff',
-              fontSize: 15,
-              fontWeight: 700,
-              letterSpacing: '-0.02em',
-              flexShrink: 0,
-            }}
-          >
-            S
-          </div>
+          <BrandMark size={30} />
           {!collapsed && (
             <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)', letterSpacing: '-0.01em' }}>
-              StudySync
+              <Wordmark tone="auto" />
             </span>
           )}
         </a>

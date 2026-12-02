@@ -6,6 +6,7 @@
 
 /* ══ Glass Design Tokens ═══════════════════════════════════════════════════ */
 :root {
+  --brand-sync: #8B5CF6; /* "Sync" in the wordmark on dark */
   /* Backgrounds — clean dark for app pages; auth pages apply their own bg */
   --bg-app:      #0f1117;
   --bg-sidebar:  rgba(255, 255, 255, 0.04);
@@ -71,6 +72,7 @@
    Color scale uses Tailwind's slate palette for neutrals so contrast is
    predictable and WCAG-AA-clean against the off-white background. */
 [data-theme="light"] {
+  --brand-sync: #7540DF; /* "Sync" in the wordmark on light */
   /* Backgrounds — soft off-white app, light gray sidebar, white cards */
   --bg-app:      #fafaf9;
   --bg-sidebar:  #f3f4f6;

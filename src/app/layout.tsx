@@ -72,7 +72,8 @@ var ln=g('studysync_language');if(ln==='ar'){r.setAttribute('lang','ar');r.setAt
         {/* PWA */}
         <link rel="manifest" href="/manifest.json" />
         <meta name="theme-color" content="#0f0f0f" />
-        <link rel="apple-touch-icon" href="/icon-192.png" />
+        <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <script dangerouslySetInnerHTML={{ __html: `if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(function(){});` }} />
       </head>
       <body className="min-h-full flex flex-col antialiased" suppressHydrationWarning>

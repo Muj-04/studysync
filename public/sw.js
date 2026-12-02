@@ -1,4 +1,4 @@
-const CACHE = 'studysync-v1';
+const CACHE = 'studysync-v2'; // v2: new logo and icons, drops the cached old ones
 
 const PRECACHE = ['/manifest.json', '/icon-192.png', '/icon-512.png'];
 

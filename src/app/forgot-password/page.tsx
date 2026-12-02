@@ -5,7 +5,6 @@ import Image from 'next/image';
 import Link from 'next/link';
 import {
   ArrowLeft,
-  BookOpen,
   CircleHelp,
   Cloud,
   FileText,
@@ -21,12 +20,14 @@ import { createClient } from '@/lib/supabase/client';
 import AuthCaptcha from '@/components/AuthCaptcha';
 import { useAuthCaptcha } from '@/hooks/useAuthCaptcha';
 import styles from './forgot-password.module.css';
+import BrandMark from '@/components/BrandMark';
+import Wordmark from '@/components/Wordmark';
 
 function Brand() {
   return (
     <Link href="/" className={styles.brand} aria-label="StudySync home">
-      <span className={styles.brandMark}><BookOpen size={19} strokeWidth={2.1} /></span>
-      <span>StudySync</span>
+      <BrandMark size={34} />
+      <Wordmark tone="light" />
     </Link>
   );
 }

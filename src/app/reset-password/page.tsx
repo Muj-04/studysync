@@ -3,9 +3,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { BookOpen, Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import styles from './reset-password.module.css';
+import BrandMark from '@/components/BrandMark';
+import Wordmark from '@/components/Wordmark';
 
 type Status = 'loading' | 'ready' | 'invalid' | 'done';
 
@@ -16,10 +18,8 @@ function Brand({ compact = false }: { compact?: boolean }) {
       className={compact ? styles.mobileBrand : styles.brand}
       aria-label="StudySync home"
     >
-      <span className={styles.brandMark}>
-        <BookOpen size={compact ? 17 : 19} strokeWidth={2.2} />
-      </span>
-      <span>StudySync</span>
+      <BrandMark size={compact ? 32 : 34} />
+      <Wordmark tone="light" />
     </Link>
   );
 }

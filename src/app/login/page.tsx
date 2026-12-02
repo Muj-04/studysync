@@ -14,6 +14,8 @@ import {
   ensureReferralCode, recoverPendingReferral,
 } from '@/lib/supabase/db';
 import { clearLocalUserData } from '@/lib/clearLocalUserData';
+import BrandMark from '@/components/BrandMark';
+import Wordmark from '@/components/Wordmark';
 
 function GoogleIcon() {
   return (
@@ -31,7 +33,7 @@ function LoginWorkspacePreview() {
     <div className="workspace-preview" aria-label="StudySync workspace preview">
       <div className="workspace-preview-body">
         <aside>
-          <b><BookOpen size={11} /> StudySync</b>
+          <b><BrandMark size={13} /> <Wordmark tone="light" /></b>
           <span className="active"><BookOpen size={11} /> Home</span>
           <span><FileText size={11} /> Notes</span>
           <span><Layers size={11} /> Flashcards</span>
@@ -185,7 +187,7 @@ export default function LoginPage() {
   return (
     <main className="login-shell">
       <section className="login-story">
-        <Link href="/" className="login-brand"><span><BookOpen size={19} strokeWidth={2.4} /></span>StudySync</Link>
+        <Link href="/" className="login-brand"><BrandMark size={32} /><Wordmark tone="light" /></Link>
         <div className="story-copy">
           <h1>Your notes,<br />flashcards,<br />and study groups<br /><span>in one place.</span></h1>
           <p>Organize your academic life, understand difficult material, and prepare for exams with StudySync.</p>
@@ -213,7 +215,7 @@ export default function LoginPage() {
 
       <section className="login-form-side">
         <div className="login-card">
-          <div className="mobile-brand"><span><BookOpen size={17} /></span>StudySync</div>
+          <div className="mobile-brand"><BrandMark size={32} /><Wordmark tone="light" /></div>
           <h2>Welcome back</h2>
           <p className="login-subtitle">Enter your details to access your workspace.</p>
 
@@ -283,8 +285,7 @@ export default function LoginPage() {
         .login-story::before { content: ''; position: absolute; top: 0; left: 43%; width: 400px; height: 250px; opacity: .12; background-image: radial-gradient(circle, #986cf0 1.3px, transparent 1.4px); background-size: 17px 17px; mask-image: radial-gradient(ellipse at center, #000, transparent 72%); }
         .login-story::after { content: ''; position: absolute; width: 500px; height: 500px; left: -220px; bottom: -270px; border-radius: 50%; background: rgba(117,64,223,.09); filter: blur(26px); }
         .login-brand, .mobile-brand { display: inline-flex; align-items: center; gap: 10px; color: #171a28; text-decoration: none; font-size: 18px; font-weight: 800; letter-spacing: -.025em; width: fit-content; }
-        .login-brand > span, .mobile-brand > span { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: linear-gradient(135deg, #8954ef, #6432d3); color: #fff; box-shadow: 0 8px 20px rgba(107,57,213,.26); }
-        .story-copy { margin-top: clamp(48px, 4.3vh, 63px); position: relative; z-index: 3; }
+                .story-copy { margin-top: clamp(48px, 4.3vh, 63px); position: relative; z-index: 3; }
         .story-copy h1 { margin: 0; max-width: 640px; color: #171a28; font-size: clamp(44px, 3.8vw, 64px); line-height: 1.08; letter-spacing: -.048em; font-weight: 820; }
         .story-copy h1 span { display: inline-block; color: transparent; background: linear-gradient(105deg, #925cf2 4%, #6331d0 82%); background-clip: text; -webkit-background-clip: text; font-weight: 850; }
         .story-copy p { margin: 16px 0 0; max-width: 500px; color: #666b7b; font-size: 15px; line-height: 1.7; }
