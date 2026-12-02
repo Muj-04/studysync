@@ -38,13 +38,36 @@ function hasStoredDataForDoc(docId: string): boolean {
   return false;
 }
 
+/** How long to wait for the signed-in owner before showing the empty state. */
+const OWNER_WAIT_MS = 10_000;
+
 export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId?: string | null } = {}) {
   const [documents, setDocuments] = useState<PDFDocument[]>([]);
   const [activeDocumentId, setActiveDocumentId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  // True until the first restore for a signed-in owner has finished, so the
-  // workspace can show "opening" instead of an empty "No documents" screen.
-  const [isRestoring, setIsRestoring] = useState(persist);
+  // isRestoring is true until the restore for the current owner has finished, so
+  // the workspace can show "opening" instead of an empty "No documents" screen.
+  // It is derived rather than set: a new owner has not been restored yet, so it
+  // turns true again by itself when the owner changes. While the owner is still
+  // unknown (null) it stays true only for OWNER_WAIT_MS, so a session that never
+  // resolves ends on the empty state instead of an endless spinner.
+  const [restoredOwner, setRestoredOwner] = useState<string | null>(null);
+  const [ownerWaitExpired, setOwnerWaitExpired] = useState(false);
+  const ownerKey = ownerId === null ? null : ownerId ?? '';
+  // Forget the previous owner's restore (and wait) as soon as the owner changes,
+  // even if it later changes back, so the new owner always starts as restoring.
+  const [trackedOwner, setTrackedOwner] = useState(ownerKey);
+  if (trackedOwner !== ownerKey) {
+    setTrackedOwner(ownerKey);
+    setRestoredOwner(null);
+    setOwnerWaitExpired(false);
+  }
+  const isRestoring = persist && (ownerKey === null ? !ownerWaitExpired : restoredOwner !== ownerKey);
+  useEffect(() => {
+    if (!persist || ownerId !== null) return;
+    const timer = setTimeout(() => setOwnerWaitExpired(true), OWNER_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [persist, ownerId]);
 
   const ownerLifetime = useRef({ ownerId, version: 0 });
   useEffect(() => {
@@ -60,7 +83,7 @@ export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId
 
   // Auto-restore previously opened PDFs from IndexedDB on mount
   useEffect(() => {
-    if (!persist) return; // isRestoring starts false when nothing is restored
+    if (!persist) return; // isRestoring is always false when nothing is restored
     if (ownerId === null) return;
     let cancelled = false;
     (async () => {
@@ -114,7 +137,7 @@ export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId
           setActiveDocumentId((prev) => prev ?? session.docId);
         }
       }
-    })().catch(console.error).finally(() => { if (!cancelled) setIsRestoring(false); });
+    })().catch(console.error).finally(() => { if (!cancelled) setRestoredOwner(ownerId ?? ''); });
     return () => { cancelled = true; };
   }, [persist, ownerId]);
 

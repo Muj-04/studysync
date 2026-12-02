@@ -160,12 +160,22 @@ export function retryDocumentWrites(ownerId: string, execute: (entry: DocumentWr
       const scope = scopeKey(entry);
       if (seen.has(scope)) continue;
       seen.add(scope);
-      // A write blocked only for lack of a baseline can go once this tab has
-      // read the scope's revision from the server (its rows replace the scope).
+      // A write blocked only for lack of a baseline is resolved once this tab has
+      // read the scope's revision from the server. It may go on its own only when
+      // the server scope is empty (revision 0): there is nothing to overwrite.
+      // If the server already holds rows (possibly newer work from another
+      // device), sending it would replace them silently, so it becomes a
+      // conflict and the recovery panel lets the user keep or discard it.
       if (entry.status === 'blocked' && entry.expectedRevision === null && observedRevisions.has(scope)
         && !storageGet(cancelledKey(ownerId, entry.documentId))) {
-        entry = { ...entry, status: 'pending', expectedRevision: observedRevisions.get(scope) ?? 0 };
-        delete entry.error;
+        const observed = observedRevisions.get(scope) ?? 0;
+        if (observed === 0) {
+          entry = { ...entry, status: 'pending', expectedRevision: 0 };
+          delete entry.error;
+        } else {
+          entry = { ...entry, status: 'conflict',
+            error: 'This document has newer changes saved from another device. Save a copy of this version or discard it.' };
+        }
         persist(entryKey(entry), entry);
       }
       if (entry.status !== 'pending') continue;

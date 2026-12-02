@@ -48,6 +48,7 @@ export default function DashboardPage() {
   const [totalVoiceNotes, setTotalVoiceNotes] = useState(0);
   const [totalTextNotes, setTotalTextNotes] = useState(0);
   const [totalBookmarks, setTotalBookmarks] = useState(0);
+  const [totalDocuments, setTotalDocuments] = useState(0);
   const [allBookmarks, setAllBookmarks] = useState<BookmarkEntry[]>([]);
   const [session, setSession] = useState<{ docId: string; virtualIndex: number } | null>(null);
   const [lastDocName, setLastDocName] = useState<string | null>(null);
@@ -74,6 +75,7 @@ export default function DashboardPage() {
         setTotalVoiceNotes(data.totalVoiceNotes);
         setTotalTextNotes(data.totalTextNotes);
         setTotalBookmarks(data.totalBookmarks);
+        setTotalDocuments(data.totalDocuments);
         setAllBookmarks(data.recentBookmarks);
         if (sess) {
           setSession(sess);
@@ -139,7 +141,7 @@ export default function DashboardPage() {
 
             {/* ── Stats ── */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 28 }}>
-              <StatCard label={t('dash_stat_documents')} value={docs.length}      icon={<FileText size={20} />}     color="var(--accent)" />
+              <StatCard label={t('dash_stat_documents')} value={totalDocuments}   icon={<FileText size={20} />}     color="var(--accent)" />
               <StatCard label={t('dash_stat_voice')}     value={totalVoiceNotes}  icon={<Mic size={20} />}           color="#a78bfa" />
               <StatCard label={t('dash_stat_text')}      value={totalTextNotes}   icon={<MessageSquare size={20} />} color="#34d399" />
               <StatCard label={t('dash_stat_bookmarks')} value={totalBookmarks}   icon={<BookmarkIcon size={20} />}  color="#f59e0b" />

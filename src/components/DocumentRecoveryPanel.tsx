@@ -89,8 +89,8 @@ export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { owner
       <span style={{ flex: '1 1 260px', minWidth: 0, color: 'var(--text-1)', fontWeight: 500 }}>
         {t('rec_title')}
         <span style={{ color: 'var(--text-3)', fontWeight: 400 }}> · {t('rec_summary')
-          .replace('{changes}', t(total === 1 ? 'rec_change' : 'rec_changes').replace('{n}', String(total)))
-          .replace('{docs}', t(items.length === 1 ? 'rec_document' : 'rec_documents').replace('{n}', String(items.length)))}</span>
+          .replace('{changes}', t(total === 1 ? 'rec_change' : total > 10 ? 'rec_changes_many' : 'rec_changes').replace('{n}', String(total)))
+          .replace('{docs}', t(items.length === 1 ? 'rec_document' : items.length > 10 ? 'rec_documents_many' : 'rec_documents').replace('{n}', String(items.length)))}</span>
       </span>
       <button type="button" disabled={busy} style={primary} onClick={() => void action(async () => {
         await retryPendingDocumentWrites(owner);
@@ -112,7 +112,7 @@ export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { owner
         return <li key={item.id} style={row}>
           <div style={{ flex: '1 1 220px', minWidth: 0 }}>
             <div style={{ color: 'var(--text-1)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
-            <div style={{ color: 'var(--text-3)', fontSize: 12 }}>{count === 1 ? t('rec_kept_one') : t('rec_kept').replace('{n}', String(count))}</div>
+            <div style={{ color: 'var(--text-3)', fontSize: 12 }}>{count === 1 ? t('rec_kept_one') : t(count > 10 ? 'rec_kept_many' : 'rec_kept').replace('{n}', String(count))}</div>
           </div>
           {confirming ? <div role="alertdialog" aria-label={`Discard changes for ${name}`} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span style={{ color: 'var(--text-2)', fontSize: 12.5 }}>{t('rec_confirm')}</span>

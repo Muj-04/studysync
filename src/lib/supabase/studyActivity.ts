@@ -27,51 +27,85 @@ export async function fetchSessionState(): Promise<{ docId: string; virtualIndex
 
 // ── Dashboard aggregates ──────────────────────────────────────────────────────
 
-export async function fetchDashboardData() {
+type DashboardDoc = { id: string; name: string; voiceNoteCount: number; textNoteCount: number; bookmarkCount: number; drawingCount: number };
+export type DashboardData = {
+  docs: DashboardDoc[];
+  totalDocuments: number;
+  totalVoiceNotes: number;
+  totalTextNotes: number;
+  totalBookmarks: number;
+  totalDrawings: number;
+  recentBookmarks: { id: string; documentId: string; virtualIndex: number; label: string; docName: string }[];
+};
+type SummaryReply = {
+  total_documents: number; total_voice: number; total_text: number; total_bookmarks: number; total_drawings: number;
+  docs: { id: string; name: string; voice: number; text: number; bookmark: number; drawing: number }[];
+  recent_bookmarks: { id: string; document_id: string; virtual_index: number; label: string; doc_name: string | null }[];
+};
+
+/** How many recent documents the dashboard lists. */
+const DASHBOARD_DOCS = 10;
+
+// Totals are counted in the database (dashboard_summary): fetching rows to count
+// them in the browser hits PostgREST's 1000-row cap and undercounts big accounts.
+// Counts only include rows of each document's current generation.
+export async function fetchDashboardData(): Promise<DashboardData | null> {
   const uid = await userId();
   if (!uid) return null;
 
-  // Most recently touched documents first; counts only include rows of each
-  // document's current generation (older copies of a re-added file don't count).
-  const [docsRes, voiceRes, textRes, bookmarksRes, drawingsRes] = await Promise.all([
-    sb().from('documents').select('id, name, generation, updated_at').eq('user_id', uid).order('updated_at', { ascending: false }),
-    sb().from('voice_notes').select('id, document_id, document_generation').eq('user_id', uid),
-    sb().from('text_notes').select('id, document_id, document_generation').eq('user_id', uid),
-    sb().from('bookmarks').select('id, document_id, document_generation, virtual_index, label, created_at').eq('user_id', uid).order('created_at', { ascending: false }),
-    sb().from('drawings').select('id, document_id, document_generation').eq('user_id', uid),
+  const { data, error } = await sb().rpc('dashboard_summary', { p_doc_limit: DASHBOARD_DOCS, p_bookmark_limit: 6 });
+  if (!error && data) {
+    const r = data as SummaryReply;
+    return {
+      docs: r.docs.map((d) => ({
+        id: d.id, name: displayDocumentName(d.id, d.name),
+        voiceNoteCount: d.voice, textNoteCount: d.text, bookmarkCount: d.bookmark, drawingCount: d.drawing,
+      })),
+      totalDocuments: r.total_documents,
+      totalVoiceNotes: r.total_voice,
+      totalTextNotes: r.total_text,
+      totalBookmarks: r.total_bookmarks,
+      totalDrawings: r.total_drawings,
+      recentBookmarks: r.recent_bookmarks.map((b) => ({
+        id: b.id, documentId: b.document_id, virtualIndex: b.virtual_index, label: b.label,
+        docName: b.doc_name === null ? 'Unknown' : displayDocumentName(b.document_id, b.doc_name),
+      })),
+    };
+  }
+  // Until the migration is on this database, fall back to head-only count
+  // queries: exact totals without fetching rows. These can't filter by current
+  // generation in one query, so they may include rows of an older copy.
+  if (error && !isMissingFunction(error)) console.error('[DB] dashboard_summary error:', error.message);
+  return fetchDashboardDataByCounts(uid);
+}
+
+function isMissingFunction(error: { code?: string; message?: string }): boolean {
+  return error.code === 'PGRST202' || error.code === '42883' || /could not find the function/i.test(error.message ?? '');
+}
+
+async function fetchDashboardDataByCounts(uid: string): Promise<DashboardData> {
+  const count = (table: string, docId?: string) => {
+    let q = sb().from(table).select('id', { count: 'exact', head: true }).eq('user_id', uid);
+    if (docId) q = q.eq('document_id', docId);
+    return q.then(({ count: n }) => n ?? 0);
+  };
+  const [docsRes, totalDocuments, totalVoiceNotes, totalTextNotes, totalBookmarks, totalDrawings, recentRes] = await Promise.all([
+    sb().from('documents').select('id, name').eq('user_id', uid).order('updated_at', { ascending: false }).limit(DASHBOARD_DOCS),
+    count('documents'), count('voice_notes'), count('text_notes'), count('bookmarks'), count('drawings'),
+    sb().from('bookmarks').select('id, document_id, virtual_index, label').eq('user_id', uid).order('created_at', { ascending: false }).limit(6),
   ]);
-
   const docs = docsRes.data ?? [];
-  const generationOf: Record<string, string | null> = {};
-  const docIdToName: Record<string, string> = {};
-  docs.forEach((d) => { generationOf[d.id] = d.generation ?? null; docIdToName[d.id] = displayDocumentName(d.id, d.name); });
-  const current = <T extends { document_id: string; document_generation?: string | null }>(rows: T[] | null) =>
-    (rows ?? []).filter((r) => r.document_id in generationOf
-      && (!generationOf[r.document_id] || !r.document_generation || r.document_generation === generationOf[r.document_id]));
-  const countBy = (rows: { document_id: string }[]) => rows.reduce<Record<string, number>>((acc, r) => {
-    acc[r.document_id] = (acc[r.document_id] ?? 0) + 1; return acc; }, {});
-
-  const voiceNotes = current(voiceRes.data);
-  const textNotes = current(textRes.data);
-  const bookmarks = current(bookmarksRes.data);
-  const drawings = current(drawingsRes.data);
-  const voiceCountByDoc = countBy(voiceNotes), textCountByDoc = countBy(textNotes);
-  const bookmarkCountByDoc = countBy(bookmarks), drawingCountByDoc = countBy(drawings);
-
+  const docs2 = await Promise.all(docs.map(async (d) => {
+    const [voiceNoteCount, textNoteCount, bookmarkCount, drawingCount] = await Promise.all(
+      ['voice_notes', 'text_notes', 'bookmarks', 'drawings'].map((t) => count(t, d.id)));
+    return { id: d.id, name: displayDocumentName(d.id, d.name), voiceNoteCount, textNoteCount, bookmarkCount, drawingCount };
+  }));
+  const names: Record<string, string> = Object.fromEntries(docs2.map((d) => [d.id, d.name]));
   return {
-    docs: docs.map((d) => ({
-      id: d.id, name: docIdToName[d.id],
-      voiceNoteCount: voiceCountByDoc[d.id] ?? 0,
-      textNoteCount: textCountByDoc[d.id] ?? 0,
-      bookmarkCount: bookmarkCountByDoc[d.id] ?? 0,
-      drawingCount: drawingCountByDoc[d.id] ?? 0,
-    })),
-    totalVoiceNotes: voiceNotes.length,
-    totalTextNotes: textNotes.length,
-    totalBookmarks: bookmarks.length,
-    recentBookmarks: bookmarks.slice(0, 6).map((b) => ({
-      id: b.id, documentId: b.document_id, virtualIndex: b.virtual_index,
-      label: b.label, docName: docIdToName[b.document_id] ?? 'Unknown',
+    docs: docs2, totalDocuments, totalVoiceNotes, totalTextNotes, totalBookmarks, totalDrawings,
+    recentBookmarks: (recentRes.data ?? []).map((b) => ({
+      id: b.id, documentId: b.document_id, virtualIndex: b.virtual_index, label: b.label,
+      docName: names[b.document_id] ?? 'Unknown',
     })),
   };
 }

@@ -79,15 +79,34 @@ test('queued text seeds are not certified until their React render commits',()=>
  h.unmount();
 });
 
-test('retry promotes a baseline-blocked write once the scope revision is observed',async()=>{
+test('retry sends a baseline-blocked write only when the server scope is empty',async()=>{
  const f=setup(); const scope={...f.scope,collection:'bookmarks',pageKey:''};
  f.outbox.stageDocumentWrite(scope,[{id:'mark'}]);
  const outbox=loadSource('src/lib/documentOutbox.ts',f.mocks,new Map());
- const seen=[]; const execute=async (entry)=>{ seen.push(entry.expectedRevision); return 8; };
+ const seen=[]; const execute=async (entry)=>{ seen.push(entry.expectedRevision); return 1; };
  await outbox.retryDocumentWrites('A',execute,async()=>'A');
  assert.deepEqual(seen,[],'nothing is sent without a known revision');
+ outbox.observeDocumentCollection(scope,0);
+ await outbox.retryDocumentWrites('A',execute,async()=>'A');
+ assert.deepEqual(seen,[0]);
+ assert.equal(outbox.listDocumentWrites('A').length,0,'the write was acknowledged and cleared');
+});
+
+test('a blocked write from device A never overwrites newer rows saved by device B',async()=>{
+ const f=setup(); const scope={...f.scope,collection:'bookmarks',pageKey:''};
+ // Device A stages a write before it has any baseline for the scope.
+ f.outbox.stageDocumentWrite(scope,[{id:'stale-from-A'}]);
+ const outbox=loadSource('src/lib/documentOutbox.ts',f.mocks,new Map());
+ const sent=[]; const execute=async (entry)=>{ sent.push(entry); return 8; };
+ // Device B has since saved rows: device A reads the scope at revision 7.
  outbox.observeDocumentCollection(scope,7);
  await outbox.retryDocumentWrites('A',execute,async()=>'A');
- assert.deepEqual(seen,[7]);
- assert.equal(outbox.listDocumentWrites('A').length,0,'the write was acknowledged and cleared');
+ await outbox.retryDocumentWrites('A',execute,async()=>'A');
+ assert.equal(sent.length,0,'the stale write is not sent over device B\'s rows');
+ const left=outbox.listDocumentWrites('A');
+ assert.equal(left.length,1,'the write is kept for recovery, not dropped');
+ assert.equal(left[0].status,'conflict');
+ assert.equal(left[0].expectedRevision,null,'it was not given device B\'s revision');
+ assert.deepEqual(left[0].rows,[{id:'stale-from-A'}]);
+ assert.match(left[0].error,/another device/);
 });

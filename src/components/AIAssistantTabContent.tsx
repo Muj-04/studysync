@@ -83,8 +83,15 @@ export default function AIAssistantTabContent({
   const [chatLoading,  setChatLoading]  = useState(false);
   const [deckSaves,    setDeckSaves]    = useState<Record<number, DeckSave>>({});
 
+  // Bumped whenever the conversation is reset, so a save that finishes after the
+  // page or document changed does not mark a message in the new conversation.
+  const chatGenRef = useRef(0);
   const saveDeck = useCallback(async (index: number, cards: ParsedFlashcard[]) => {
-    setDeckSaves((prev) => ({ ...prev, [index]: { state: 'saving' } }));
+    const gen = chatGenRef.current;
+    const update = (save: DeckSave) => {
+      if (chatGenRef.current === gen) setDeckSaves((prev) => ({ ...prev, [index]: save }));
+    };
+    update({ state: 'saving' });
     try {
       await createFlashcardDeck({
         name: `${documentName?.trim() || 'Study notes'} — AI flashcards`,
@@ -92,16 +99,18 @@ export default function AIAssistantTabContent({
         docId: documentId ?? null,
         cards,
       });
-      setDeckSaves((prev) => ({ ...prev, [index]: { state: 'saved' } }));
+      update({ state: 'saved' });
     } catch (e) {
-      setDeckSaves((prev) => ({ ...prev, [index]: { state: 'error', message: (e as Error).message.slice(0, 120) } }));
+      update({ state: 'error', message: (e as Error).message.slice(0, 120) });
     }
   }, [documentId, documentName, currentPdfPage]);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
   // Reset conversation when the page or document changes — same UX as before.
   useEffect(() => {
+    chatGenRef.current += 1;
     setChatMessages([]);
+    setDeckSaves({});
     setChatInput('');
     setChatLoading(false);
   }, [documentUrl, currentPdfPage]);

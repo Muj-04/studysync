@@ -97,7 +97,7 @@ export default function LeftRail() {
         display: 'flex', alignItems: 'center', gap: 10, padding: '0 12px',
         background: 'var(--bg-sidebar)', borderBottom: '1px solid var(--border-subtle)',
       }}>
-        <button type="button" aria-label="Open menu" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}
+        <button type="button" aria-label={t('rail_open_menu')} aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}
           style={{ width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'transparent', color: 'var(--text-1)', cursor: 'pointer' }}>
           <Menu size={18} aria-hidden="true" />
         </button>
@@ -162,7 +162,7 @@ export default function LeftRail() {
         </a>
 
         {isMobile ? (
-          <button type="button" aria-label="Close menu" onClick={() => setDrawerOpen(false)}
+          <button type="button" aria-label={t('rail_close_menu')} onClick={() => setDrawerOpen(false)}
             style={{ width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, border: 'none', background: 'transparent', color: 'var(--text-2)', cursor: 'pointer' }}>
             <X size={16} aria-hidden="true" />
           </button>

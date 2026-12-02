@@ -1374,7 +1374,7 @@ export default function WorkspacePage() {
         /* ══ Restoring previously opened documents ══ */
         <div className="flex-1 flex flex-col items-center justify-center gap-3" style={{ background: 'var(--bg-app)' }} role="status" aria-live="polite">
           <div className="spinner" style={{ width: 22, height: 22, borderRadius: '50%', border: '2px solid var(--border-strong)', borderTopColor: 'var(--accent)' }} />
-          <p style={{ fontSize: 13, color: 'var(--text-2)' }}>Opening your documents…</p>
+          <p style={{ fontSize: 13, color: 'var(--text-2)' }}>{t('ws_opening_documents')}</p>
         </div>
 
       ) : documents.length === 0 ? (
