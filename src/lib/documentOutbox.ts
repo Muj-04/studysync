@@ -114,6 +114,22 @@ export function failDocumentWrite(entry: DocumentWrite, error: unknown, terminal
 export function isDocumentRecoveryOnly(ownerId: string, documentId: string): boolean {
   return storageGet<string>(cancelledKey(ownerId, documentId)) !== null;
 }
+/** The user chose to throw away unsynced work for one document: drop its queued writes,
+ *  their retry markers and its recovery-only flag. Returns how many writes were removed. */
+export function discardDocumentWrites(ownerId: string, documentId: string): number {
+  const writeKeys = storageKeys(`${key(ownerId)}write:`).filter(k => !k.endsWith(':attempt'));
+  let removed = 0;
+  for (const k of writeKeys) {
+    const entry = storageGet<DocumentWrite>(k);
+    if (!entry || entry.ownerId !== ownerId || entry.documentId !== documentId) continue;
+    storageRemove(`${k}:attempt`);
+    if (!storageRemove(k)) throw new Error('Could not discard unsaved changes from this browser.');
+    removed++;
+  }
+  storageRemove(cancelledKey(ownerId, documentId));
+  notify();
+  return removed;
+}
 export function cancelDocumentWrites(ownerId: string, documentId: string, reason: string): void {
   persist(cancelledKey(ownerId, documentId), reason);
 }

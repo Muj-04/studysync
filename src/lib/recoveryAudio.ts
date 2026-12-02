@@ -28,3 +28,15 @@ export async function readRecoveryAudio(owner: string, documentId: string): Prom
     request.onerror = () => reject(request.error);
   }); } finally { db.close(); }
 }
+export async function discardRecoveryAudio(owner: string, documentId: string): Promise<void> {
+  const db = await database(owner);
+  try { await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction('audio', 'readwrite');
+    const store = transaction.objectStore('audio');
+    const request = store.getAll();
+    request.onsuccess = () => {
+      for (const entry of request.result as AudioCopy[]) if (entry.ownerId === owner && entry.documentId === documentId) store.delete(entry.id);
+    };
+    transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error);
+  }); } finally { db.close(); }
+}

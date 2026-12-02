@@ -1,5 +1,5 @@
-import { KEYS, storageGet, storageSet, storageKeys } from '@/lib/storage';
-import { listDocumentWrites, cancelDocumentWrites, markDocumentCollectionEdited } from '@/lib/documentOutbox';
+import { KEYS, storageGet, storageSet, storageKeys, storageRemove } from '@/lib/storage';
+import { listDocumentWrites, cancelDocumentWrites, discardDocumentWrites, markDocumentCollectionEdited } from '@/lib/documentOutbox';
 
 export interface LocalDocumentRecovery { ownerId: string; documentId: string; name: string; updatedAt: number; snapshots: Record<string, unknown>; alternatives: Snapshot[] }
 interface Snapshot { ownerId: string; documentId: string; kind: string; value: unknown; name?: string; updatedAt: number }
@@ -74,4 +74,14 @@ export function preserveDocumentBeforeRemoval(ownerId: string, documentId: strin
 }
 export function recoveryDocumentIds(ownerId: string): string[] {
   return [...new Set([...listLocalDocumentRecovery(ownerId).map(entry => entry.documentId), ...listDocumentWrites(ownerId).map(entry => entry.documentId)])];
+}
+/** Permanently drop everything this browser kept for one document (after the user confirms). */
+export function discardDocumentRecovery(ownerId: string, documentId: string): void {
+  const docPrefix = `${recoveryKey(ownerId)}${encodeURIComponent(documentId)}:`;
+  for (const k of storageKeys(docPrefix)) {
+    if (!storageRemove(k)) throw new Error('Could not discard unsaved changes from this browser.');
+  }
+  for (const k of [...memory.keys()]) if (k.startsWith(docPrefix)) memory.delete(k);
+  discardDocumentWrites(ownerId, documentId);
+  for (const listener of listeners) listener();
 }
