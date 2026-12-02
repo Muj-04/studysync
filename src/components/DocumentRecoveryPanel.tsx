@@ -1,11 +1,12 @@
 'use client';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, type CSSProperties } from 'react';
+import { AlertTriangle, ChevronDown, ChevronUp, X } from 'lucide-react';
 import type { VoiceNote } from '@/types';
 import { listDocumentWrites, subscribeDocumentOutbox, type DocumentWrite } from '@/lib/documentOutbox';
-import { listLocalDocumentRecovery, recoveryDocumentIds, subscribeDocumentRecovery, type LocalDocumentRecovery } from '@/lib/documentRecovery';
+import { discardDocumentRecovery, listLocalDocumentRecovery, recoveryDocumentIds, subscribeDocumentRecovery, type LocalDocumentRecovery } from '@/lib/documentRecovery';
 import { createDocumentRecoveryCopy } from '@/lib/documentRecoveryCopy';
 import { getStoredPdf } from '@/lib/pdfStore';
-import { readRecoveryAudio } from '@/lib/recoveryAudio';
+import { discardRecoveryAudio, readRecoveryAudio } from '@/lib/recoveryAudio';
 import { assertDocumentOwner } from '@/lib/supabase/documentProtocol';
 import { retryPendingDocumentWrites } from '@/lib/supabase/documentCollections';
 
@@ -16,6 +17,8 @@ export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { owner
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState<string | null>(null);
   useEffect(() => {
     if (!ownerId) return;
     let active = true;
@@ -29,7 +32,7 @@ export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { owner
     window.addEventListener('storage', refresh);
     return () => { active = false; token.active = false; unsubscribe(); unsubscribeLocal(); window.removeEventListener('online', retry); window.removeEventListener('storage', refresh); };
   }, [ownerId]);
-  if (!ownerId) return null;
+  if (!ownerId || dismissed || items.length === 0) return null;
   const owner = ownerId;
   const action = async (run: () => Promise<string>) => {
     const token = lifetime.current;
@@ -57,28 +60,77 @@ export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { owner
     const url = URL.createObjectURL(blob); const link = document.createElement('a');
     link.href = url; link.download = `studysync-recovery-${id}.zip`; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return 'Archive exported. The retained original remains available.';
+    return 'Backup downloaded. Your unsaved changes are still kept here.';
   };
-  return <section aria-label="Document recovery" style={{ padding: '6px 16px', background: 'var(--bg-surface)', borderBottom: '1px solid var(--border)' }}>
-    <button type="button" onClick={() => setOpen(!open)}>Local recovery ({items.length})</button>
-    {open && <div>
-      <p>Unsynced or conflicting work is kept for this account. Deletion wins for the original document. Export includes available source and local audio; a recovery copy uses a new document and your document quota.</p>
-      <button disabled={busy} onClick={() => void action(async () => { await retryPendingDocumentWrites(owner); return 'Retry finished. Conflicts remain available for export or recovery.'; })}>Retry pending edits</button>
-      {items.map(({ id, local, pending }) => {
-        return <div key={id} style={{ marginTop: 12 }}><strong>{local?.name ?? 'Recovered document'}</strong> <span>{pending.length} retained writes</span>
-          {pending.find(entry => entry.error)?.error && <p>{pending.find(entry => entry.error)?.error}</p>}
-          <button disabled={busy} onClick={() => void action(() => exportDocument(id))}>Export recovery ZIP</button>{' '}
-          <button disabled={busy} onClick={() => void action(async () => {
-            const copy = await createDocumentRecoveryCopy(owner, id, local?.name ?? 'Recovered document');
-            await assertDocumentOwner(owner);
-            if (!lifetime.current.active || lifetime.current.ownerId !== owner) throw new Error('Recovery view changed. Your copy remains in your account.');
-            if (copy.file) await openCopy(copy.file, copy.id);
-            return copy.incomplete ? 'Recovery document created with pending edits. Retry or export; the original remains retained.' : copy.file ? 'Recovery copy opened. Original recovery data remains retained.' : 'Recovery copy created. Reattach its matching source PDF to view it; original recovery data remains retained.';
-          })}>Create recovery copy</button>
-        </div>;
+  const changeCount = (item: { local?: LocalDocumentRecovery; pending: DocumentWrite[] }) =>
+    item.pending.length || Object.keys(item.local?.snapshots ?? {}).length || 1;
+  const total = items.reduce((sum, item) => sum + changeCount(item), 0);
+  const discard = (id: string, name: string) => void action(async () => {
+    await assertDocumentOwner(owner);
+    discardDocumentRecovery(owner, id);
+    await discardRecoveryAudio(owner, id).catch(() => undefined);
+    setConfirmDiscard(null);
+    return `Discarded unsaved changes for "${name}".`;
+  });
+  const saveCopy = (id: string, name: string) => void action(async () => {
+    const copy = await createDocumentRecoveryCopy(owner, id, name);
+    await assertDocumentOwner(owner);
+    if (!lifetime.current.active || lifetime.current.ownerId !== owner) throw new Error('Your account changed. The copy is saved in your library.');
+    if (copy.file) await openCopy(copy.file, copy.id);
+    return copy.incomplete ? 'Copy saved, but some changes still need to sync. Try again in a moment.'
+      : copy.file ? 'Copy saved and opened.' : 'Copy saved. Add its PDF again to view it.';
+  });
+
+  return <section aria-label="Unsaved changes" style={bar}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+      <AlertTriangle size={15} aria-hidden="true" style={{ color: '#f59e0b', flexShrink: 0 }} />
+      <span style={{ flex: '1 1 260px', minWidth: 0, color: 'var(--text-1)', fontWeight: 500 }}>
+        Some changes on this device weren&apos;t saved
+        <span style={{ color: 'var(--text-3)', fontWeight: 400 }}> · {total} {total === 1 ? 'change' : 'changes'} in {items.length} {items.length === 1 ? 'document' : 'documents'}</span>
+      </span>
+      <button type="button" disabled={busy} style={primary} onClick={() => void action(async () => {
+        await retryPendingDocumentWrites(owner);
+        return 'Tried again. Anything still listed couldn\'t be saved; save a copy or discard it.';
+      })}>{busy ? 'Working…' : 'Try again'}</button>
+      <button type="button" style={ghost} aria-expanded={open} onClick={() => setOpen(!open)}>
+        Review {open ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
+      </button>
+      <button type="button" style={iconBtn} aria-label="Hide until next visit" title="Hide until next visit" onClick={() => setDismissed(true)}>
+        <X size={14} aria-hidden="true" />
+      </button>
+    </div>
+
+    {open && <ul style={{ listStyle: 'none', margin: '10px 0 2px', padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {items.map(item => {
+        const name = item.local?.name ?? 'Untitled document';
+        const count = changeCount(item);
+        const confirming = confirmDiscard === item.id;
+        return <li key={item.id} style={row}>
+          <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+            <div style={{ color: 'var(--text-1)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
+            <div style={{ color: 'var(--text-3)', fontSize: 12 }}>{count} unsaved {count === 1 ? 'change' : 'changes'} kept in this browser</div>
+          </div>
+          {confirming ? <div role="alertdialog" aria-label={`Discard changes for ${name}`} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ color: 'var(--text-2)', fontSize: 12.5 }}>Delete these changes? This can&apos;t be undone.</span>
+            <button type="button" style={ghost} disabled={busy} onClick={() => setConfirmDiscard(null)}>Cancel</button>
+            <button type="button" style={danger} disabled={busy} onClick={() => discard(item.id, name)}>Discard</button>
+          </div> : <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" style={ghost} disabled={busy} onClick={() => saveCopy(item.id, name)}>Save a copy</button>
+            <button type="button" style={ghost} disabled={busy} onClick={() => void action(() => exportDocument(item.id))}>Download</button>
+            <button type="button" style={dangerGhost} disabled={busy} onClick={() => setConfirmDiscard(item.id)}>Discard</button>
+          </div>}
+        </li>;
       })}
-      {items.length === 0 && <p>No retained local recovery data.</p>}
-    </div>}
-    {message && <p role="status">{message}</p>}
+    </ul>}
+    {message && <p role="status" style={{ margin: '8px 0 0', color: 'var(--text-2)', fontSize: 12.5 }}>{message}</p>}
   </section>;
 }
+
+const bar: CSSProperties = { margin: '8px 16px 0', padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(245,158,11,0.35)', background: 'rgba(245,158,11,0.07)', fontSize: 13.5 };
+const row: CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 8, background: 'var(--bg-surface)', border: '1px solid var(--border)' };
+const btnBase: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 32, padding: '0 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' };
+const primary: CSSProperties = { ...btnBase, border: 'none', background: 'var(--accent)', color: '#fff' };
+const ghost: CSSProperties = { ...btnBase, border: '1px solid var(--border-strong, var(--border))', background: 'transparent', color: 'var(--text-1)' };
+const dangerGhost: CSSProperties = { ...ghost, color: '#ef4444' };
+const danger: CSSProperties = { ...btnBase, border: 'none', background: '#dc2626', color: '#fff' };
+const iconBtn: CSSProperties = { display: 'grid', placeItems: 'center', width: 32, height: 32, borderRadius: 7, border: 'none', background: 'transparent', color: 'var(--text-3)', cursor: 'pointer' };
