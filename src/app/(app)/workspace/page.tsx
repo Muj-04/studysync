@@ -3,7 +3,7 @@ import { useDocumentHydrationCommit } from '@/hooks/useDocumentHydrationCommit';
 import { beginDocumentHydration } from '@/lib/documentHydration';
 import { DocumentRecoveryPanel } from '@/components/DocumentRecoveryPanel';
 import { retainRecoveryAudio } from '@/lib/recoveryAudio';
-import { preserveDocumentBeforeRemoval, retainDocumentSnapshot } from '@/lib/documentRecovery';
+import { preserveDocumentBeforeRemoval, reconcileDocumentRecovery, releaseDocumentSnapshot, retainDocumentSnapshot } from '@/lib/documentRecovery';
 import { useResizablePanels } from './useResizablePanels';
 import { useDocumentOrder } from './useDocumentOrder';
 import HdrBtn from './HeaderButton';
@@ -446,6 +446,13 @@ export default function WorkspacePage() {
       } else {
         loadLocalPageImages(canonicalId);
       }
+      // Recovery captures that the server now holds verbatim are not unsaved
+      // work. Captures from earlier page loads are only cleared here.
+      const confirmedRemote: Record<string, unknown> = { blank_pages: remoteBlankPages };
+      for (const [page, data] of Object.entries(remoteDrawings)) confirmedRemote[`drawing:${page}`] = data;
+      for (const [page, notes] of Object.entries(remoteTextNotes)) confirmedRemote[`text_notes:${page}`] = notes;
+      for (const [page, images] of Object.entries(remotePageImages)) confirmedRemote[`page_images:${page}`] = images;
+      reconcileDocumentRecovery(userId, canonicalId, confirmedRemote, ['source']);
       commitHydration(hydration);
     };
 
@@ -547,8 +554,11 @@ export default function WorkspacePage() {
     stored[docId] = marks;
     storageSet(KEYS.BOOKMARKS, stored);
     if (userIdRef.current) {
-      retainDocumentSnapshot(userIdRef.current, docId, KEYS.BOOKMARKS, marks);
-      void dbSaveBookmarks(docId, marks, userIdRef.current).catch(console.error);
+      const owner = userIdRef.current;
+      retainDocumentSnapshot(owner, docId, KEYS.BOOKMARKS, marks);
+      void dbSaveBookmarks(docId, marks, owner)
+        .then(() => releaseDocumentSnapshot(owner, docId, KEYS.BOOKMARKS, marks))
+        .catch(console.error);
     }
   }, []);
 
@@ -971,7 +981,8 @@ export default function WorkspacePage() {
             name: f.name.replace(/\.(pdf|pptx)$/i, ''),
             type: f.name.toLowerCase().endsWith('.pptx') ? 'pptx' : 'pdf',
             pageCount,
-          }).catch(error => showToast(error instanceof Error ? error.message : 'Document registration failed; source retained locally.'));
+          }).then(() => { reconcileDocumentRecovery(userIdRef.current, docId, {}, ['source']); })
+            .catch(error => showToast(error instanceof Error ? error.message : 'Document registration failed; source retained locally.'));
         }
       }
     }
@@ -1980,6 +1991,8 @@ export default function WorkspacePage() {
                   documentUrl={activeDocument?.url}
                   currentPdfPage={currentPdfPage}
                   selectedText={selectedText}
+                  documentId={activeDocument?.id}
+                  documentName={activeDocument?.name}
                 />
               }
               chat={<ChatTabContent myUserId={userId} />}
