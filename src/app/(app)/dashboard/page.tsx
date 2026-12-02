@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { FileText, Mic, Bookmark as BookmarkIcon, Play, ArrowRight, BookOpen, MessageSquare } from 'lucide-react';
+import { FileText, Mic, Bookmark as BookmarkIcon, Play, ArrowRight, BookOpen, MessageSquare, PenLine } from 'lucide-react';
 import { fetchDashboardData, fetchSessionState, loadUserPreferences, getStudyStreak } from '@/lib/supabase/db';
 import { applyPreferences } from '@/lib/preferences';
 import { storageSet, KEYS } from '@/lib/storage';
@@ -14,6 +14,7 @@ interface DocEntry {
   voiceNoteCount: number;
   textNoteCount: number;
   bookmarkCount: number;
+  drawingCount: number;
 }
 
 interface BookmarkEntry {
@@ -47,6 +48,7 @@ export default function DashboardPage() {
   const [totalVoiceNotes, setTotalVoiceNotes] = useState(0);
   const [totalTextNotes, setTotalTextNotes] = useState(0);
   const [totalBookmarks, setTotalBookmarks] = useState(0);
+  const [totalDocuments, setTotalDocuments] = useState(0);
   const [allBookmarks, setAllBookmarks] = useState<BookmarkEntry[]>([]);
   const [session, setSession] = useState<{ docId: string; virtualIndex: number } | null>(null);
   const [lastDocName, setLastDocName] = useState<string | null>(null);
@@ -73,6 +75,7 @@ export default function DashboardPage() {
         setTotalVoiceNotes(data.totalVoiceNotes);
         setTotalTextNotes(data.totalTextNotes);
         setTotalBookmarks(data.totalBookmarks);
+        setTotalDocuments(data.totalDocuments);
         setAllBookmarks(data.recentBookmarks);
         if (sess) {
           setSession(sess);
@@ -138,7 +141,7 @@ export default function DashboardPage() {
 
             {/* ── Stats ── */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 28 }}>
-              <StatCard label={t('dash_stat_documents')} value={docs.length}      icon={<FileText size={20} />}     color="var(--accent)" />
+              <StatCard label={t('dash_stat_documents')} value={totalDocuments}   icon={<FileText size={20} />}     color="var(--accent)" />
               <StatCard label={t('dash_stat_voice')}     value={totalVoiceNotes}  icon={<Mic size={20} />}           color="#a78bfa" />
               <StatCard label={t('dash_stat_text')}      value={totalTextNotes}   icon={<MessageSquare size={20} />} color="#34d399" />
               <StatCard label={t('dash_stat_bookmarks')} value={totalBookmarks}   icon={<BookmarkIcon size={20} />}  color="#f59e0b" />
@@ -177,7 +180,7 @@ export default function DashboardPage() {
                         {t('dash_no_docs')}
                       </p>
                     </div>
-                  ) : docs.map((doc) => (
+                  ) : docs.slice(0, 10).map((doc) => (
                     <a
                       key={doc.id}
                       href="/workspace"
@@ -220,7 +223,12 @@ export default function DashboardPage() {
                               <BookmarkIcon size={9} style={{ color: '#f59e0b' }} /> {doc.bookmarkCount}
                             </span>
                           )}
-                          {doc.voiceNoteCount === 0 && doc.textNoteCount === 0 && doc.bookmarkCount === 0 && (
+                          {doc.drawingCount > 0 && (
+                            <span style={{ fontSize: 10.5, color: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 3 }} title="Pages with drawings or highlights">
+                              <PenLine size={9} style={{ color: '#f472b6' }} /> {doc.drawingCount}
+                            </span>
+                          )}
+                          {doc.voiceNoteCount === 0 && doc.textNoteCount === 0 && doc.bookmarkCount === 0 && doc.drawingCount === 0 && (
                             <span style={{ fontSize: 10.5, color: 'var(--text-3)' }}>{t('lib_no_annotations')}</span>
                           )}
                         </div>

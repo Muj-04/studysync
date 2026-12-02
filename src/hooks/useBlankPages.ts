@@ -1,5 +1,5 @@
 'use client';
-import { retainDocumentSnapshot } from '@/lib/documentRecovery';
+import { retainDocumentSnapshot, releaseDocumentSnapshot } from '@/lib/documentRecovery';
 import { markDocumentCollectionEdited } from '@/lib/documentOutbox';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import type { BlankPage, CanvasImage } from '@/types';
@@ -49,14 +49,16 @@ export function useBlankPages(expectedOwner?: string | null) {
     storageSet(KEYS.BLANK_PAGES, pages);
     setBlankPages(pages);
     if (docId) {
-      retainDocumentSnapshot(expectedOwner ?? null, docId, 'blank_pages', pages.filter(page => page.documentId === docId));
+      const docPages = pages.filter(page => page.documentId === docId);
+      retainDocumentSnapshot(expectedOwner ?? null, docId, 'blank_pages', docPages);
       const version = (versions.current.get(docId) ?? 0) + 1;
       versions.current.set(docId, version);
       pendingDocuments.current.add(docId);
       editedDocuments.current.add(docId);
       storageSet(pendingKey, [...pendingDocuments.current]);
-      void dbSaveBlankPages(docId, pages.filter((page) => page.documentId === docId), expectedOwner ?? undefined)
+      void dbSaveBlankPages(docId, docPages, expectedOwner ?? undefined)
         .then(() => {
+          releaseDocumentSnapshot(expectedOwner, docId, 'blank_pages', docPages);
           if (!mounted.current || previousOwner.current !== expectedOwner || versions.current.get(docId) !== version || storageGet(pendingKey) === null) return;
           pendingDocuments.current.delete(docId);
           storageSet(pendingKey, [...pendingDocuments.current]);

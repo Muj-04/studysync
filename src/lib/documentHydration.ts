@@ -9,7 +9,6 @@ export function beginDocumentHydration(owner: string, doc: string, collections: 
   const pending: { collection: DocumentCollection; rows: Record<string, unknown>[]; observe: () => void }[] = [];
   let active = true;
   const key = (collection: string) => JSON.stringify([owner, doc, collection]);
-  const localBookmarks = storageGet<Record<string, { id: string }[]>>(KEYS.BOOKMARKS)?.[doc] ?? [];
   for (const collection of collections) {
     current.set(key(collection), token);
     let pages: string[] = [];
@@ -36,7 +35,10 @@ export function beginDocumentHydration(owner: string, doc: string, collections: 
         else if (collection === 'text_notes') pages = rows.map(row => String(row.page_key));
         else if (collection === 'page_image_annotations') pages = rows.map(row => String(row.page_number));
         else if (collection === 'blank_pages') pages = [''];
-        else if (collection === 'bookmarks' && localBookmarks.every(local => rows.some(row => row.id === local.id))) pages = [''];
+        // Bookmarks are one list per document and the workspace merges cached
+        // local-only marks into it, so the next save carries them. Holding the
+        // scope back here blocked every later bookmark save for the document.
+        else if (collection === 'bookmarks') pages = [''];
         for (const page of pages) admitDocumentCollection(owner, doc, collection, page);
         observe();
       }

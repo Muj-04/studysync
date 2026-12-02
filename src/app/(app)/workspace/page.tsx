@@ -3,7 +3,7 @@ import { useDocumentHydrationCommit } from '@/hooks/useDocumentHydrationCommit';
 import { beginDocumentHydration } from '@/lib/documentHydration';
 import { DocumentRecoveryPanel } from '@/components/DocumentRecoveryPanel';
 import { retainRecoveryAudio } from '@/lib/recoveryAudio';
-import { preserveDocumentBeforeRemoval, retainDocumentSnapshot } from '@/lib/documentRecovery';
+import { preserveDocumentBeforeRemoval, reconcileDocumentRecovery, releaseDocumentSnapshot, retainDocumentSnapshot } from '@/lib/documentRecovery';
 import { useResizablePanels } from './useResizablePanels';
 import { useDocumentOrder } from './useDocumentOrder';
 import HdrBtn from './HeaderButton';
@@ -254,7 +254,7 @@ export default function WorkspacePage() {
   // ── Hooks ─────────────────────────────────────────────────────────────────
   const {
     documents, activeDocument, activeDocumentId,
-    isLoading, addDocument, removeDocument, updateDocumentId, reorderDocuments, setActiveDocument, goToPage,
+    isLoading, isRestoring, addDocument, removeDocument, updateDocumentId, reorderDocuments, setActiveDocument, goToPage,
   } = usePDF({ ownerId: userId });
   const {
     notes: voiceNotes,
@@ -446,6 +446,13 @@ export default function WorkspacePage() {
       } else {
         loadLocalPageImages(canonicalId);
       }
+      // Recovery captures that the server now holds verbatim are not unsaved
+      // work. Captures from earlier page loads are only cleared here.
+      const confirmedRemote: Record<string, unknown> = { blank_pages: remoteBlankPages };
+      for (const [page, data] of Object.entries(remoteDrawings)) confirmedRemote[`drawing:${page}`] = data;
+      for (const [page, notes] of Object.entries(remoteTextNotes)) confirmedRemote[`text_notes:${page}`] = notes;
+      for (const [page, images] of Object.entries(remotePageImages)) confirmedRemote[`page_images:${page}`] = images;
+      reconcileDocumentRecovery(userId, canonicalId, confirmedRemote, ['source']);
       commitHydration(hydration);
     };
 
@@ -547,8 +554,11 @@ export default function WorkspacePage() {
     stored[docId] = marks;
     storageSet(KEYS.BOOKMARKS, stored);
     if (userIdRef.current) {
-      retainDocumentSnapshot(userIdRef.current, docId, KEYS.BOOKMARKS, marks);
-      void dbSaveBookmarks(docId, marks, userIdRef.current).catch(console.error);
+      const owner = userIdRef.current;
+      retainDocumentSnapshot(owner, docId, KEYS.BOOKMARKS, marks);
+      void dbSaveBookmarks(docId, marks, owner)
+        .then(() => releaseDocumentSnapshot(owner, docId, KEYS.BOOKMARKS, marks))
+        .catch(console.error);
     }
   }, []);
 
@@ -962,7 +972,7 @@ export default function WorkspacePage() {
     }
     let anyRestored = false;
     for (const f of files) {
-      const { isRestored, id: docId } = await addDocument(f);
+      const { isRestored, id: docId, pageCount } = await addDocument(f);
       if (isRestored) anyRestored = true;
       if (userIdRef.current) {
         if (docId) {
@@ -970,7 +980,9 @@ export default function WorkspacePage() {
             id: docId,
             name: f.name.replace(/\.(pdf|pptx)$/i, ''),
             type: f.name.toLowerCase().endsWith('.pptx') ? 'pptx' : 'pdf',
-          }).catch(error => showToast(error instanceof Error ? error.message : 'Document registration failed; source retained locally.'));
+            pageCount,
+          }).then(() => { reconcileDocumentRecovery(userIdRef.current, docId, {}, ['source']); })
+            .catch(error => showToast(error instanceof Error ? error.message : 'Document registration failed; source retained locally.'));
         }
       }
     }
@@ -1357,7 +1369,15 @@ export default function WorkspacePage() {
         />
       )}
 
-      {documents.length === 0 ? (
+      {documents.length === 0 && isRestoring ? (
+
+        /* ══ Restoring previously opened documents ══ */
+        <div className="flex-1 flex flex-col items-center justify-center gap-3" style={{ background: 'var(--bg-app)' }} role="status" aria-live="polite">
+          <div className="spinner" style={{ width: 22, height: 22, borderRadius: '50%', border: '2px solid var(--border-strong)', borderTopColor: 'var(--accent)' }} />
+          <p style={{ fontSize: 13, color: 'var(--text-2)' }}>{t('ws_opening_documents')}</p>
+        </div>
+
+      ) : documents.length === 0 ? (
 
         /* ══ Empty state ══ */
         <div
@@ -1971,6 +1991,8 @@ export default function WorkspacePage() {
                   documentUrl={activeDocument?.url}
                   currentPdfPage={currentPdfPage}
                   selectedText={selectedText}
+                  documentId={activeDocument?.id}
+                  documentName={activeDocument?.name}
                 />
               }
               chat={<ChatTabContent myUserId={userId} />}

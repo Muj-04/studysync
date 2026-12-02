@@ -38,10 +38,36 @@ function hasStoredDataForDoc(docId: string): boolean {
   return false;
 }
 
+/** How long to wait for the signed-in owner before showing the empty state. */
+const OWNER_WAIT_MS = 10_000;
+
 export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId?: string | null } = {}) {
   const [documents, setDocuments] = useState<PDFDocument[]>([]);
   const [activeDocumentId, setActiveDocumentId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  // isRestoring is true until the restore for the current owner has finished, so
+  // the workspace can show "opening" instead of an empty "No documents" screen.
+  // It is derived rather than set: a new owner has not been restored yet, so it
+  // turns true again by itself when the owner changes. While the owner is still
+  // unknown (null) it stays true only for OWNER_WAIT_MS, so a session that never
+  // resolves ends on the empty state instead of an endless spinner.
+  const [restoredOwner, setRestoredOwner] = useState<string | null>(null);
+  const [ownerWaitExpired, setOwnerWaitExpired] = useState(false);
+  const ownerKey = ownerId === null ? null : ownerId ?? '';
+  // Forget the previous owner's restore (and wait) as soon as the owner changes,
+  // even if it later changes back, so the new owner always starts as restoring.
+  const [trackedOwner, setTrackedOwner] = useState(ownerKey);
+  if (trackedOwner !== ownerKey) {
+    setTrackedOwner(ownerKey);
+    setRestoredOwner(null);
+    setOwnerWaitExpired(false);
+  }
+  const isRestoring = persist && (ownerKey === null ? !ownerWaitExpired : restoredOwner !== ownerKey);
+  useEffect(() => {
+    if (!persist || ownerId !== null) return;
+    const timer = setTimeout(() => setOwnerWaitExpired(true), OWNER_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [persist, ownerId]);
 
   const ownerLifetime = useRef({ ownerId, version: 0 });
   useEffect(() => {
@@ -57,14 +83,20 @@ export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId
 
   // Auto-restore previously opened PDFs from IndexedDB on mount
   useEffect(() => {
-    if (!persist || ownerId === null) return;
+    if (!persist) return; // isRestoring is always false when nothing is restored
+    if (ownerId === null) return;
     let cancelled = false;
     (async () => {
       const docMap = storageGet<Record<string, string>>(KEYS.DOC_MAP) ?? {};
       const storedIds = await getAllStoredDocIds(ownerId ?? undefined);
       if (cancelled || storedIds.length === 0) return;
 
-      const cloudDocuments = await fetchDocuments().catch(() => []);
+      // Only ask the server for names when a stored file has none (old entries).
+      let cloudDocuments: Awaited<ReturnType<typeof fetchDocuments>> | null = null;
+      const cloudName = async (docId: string) => {
+        cloudDocuments ??= await fetchDocuments().catch(() => []);
+        return cloudDocuments.find((d) => d.id === docId)?.name;
+      };
       const pdfjs = await getPDFJS();
       const restored: PDFDocument[] = [];
 
@@ -73,7 +105,7 @@ export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId
         const stored = await getStoredPdf(docId, ownerId ?? undefined);
         const blob = stored?.blob;
         if (!blob || cancelled) continue;
-        const filename = stored?.filename ?? Object.keys(docMap).find((k) => docMap[k] === docId) ?? cloudDocuments.find((d) => d.id === docId)?.name;
+        const filename = stored?.filename ?? Object.keys(docMap).find((k) => docMap[k] === docId) ?? await cloudName(docId);
         if (filename && !stored?.filename) await savePdfBlob(docId, blob, { filename, fingerprint: stored?.fingerprint }, ownerId ?? undefined);
         const url = URL.createObjectURL(blob);
         try {
@@ -105,11 +137,11 @@ export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId
           setActiveDocumentId((prev) => prev ?? session.docId);
         }
       }
-    })().catch(console.error);
+    })().catch(console.error).finally(() => { if (!cancelled) setRestoredOwner(ownerId ?? ''); });
     return () => { cancelled = true; };
   }, [persist, ownerId]);
 
-  const addDocument = useCallback(async (file: File, explicitId?: string): Promise<{ isRestored: boolean; id: string }> => {
+  const addDocument = useCallback(async (file: File, explicitId?: string): Promise<{ isRestored: boolean; id: string; pageCount?: number }> => {
     const version = ownerLifetime.current.version;
     const assertCurrent = () => { if (version !== ownerLifetime.current.version) throw new Error('Account changed while opening the source file'); };
     setIsLoading(true);
@@ -120,6 +152,7 @@ export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId
         : { id: explicitId ?? crypto.randomUUID(), fingerprint: undefined };
       const isRestored = hasStoredDataForDoc(id);
 
+      let pageCount: number | undefined;
       if (isPPTX) {
         const doc: PDFDocument = {
           id,
@@ -136,7 +169,7 @@ export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId
         const url = URL.createObjectURL(file);
         const pdfjs = await getPDFJS();
         const pdf = await pdfjs.getDocument({ url }).promise;
-        const pageCount = pdf.numPages;
+        pageCount = pdf.numPages;
         await pdf.loadingTask.destroy();
         if (persist) await savePdfBlob(id, file, { filename: file.name, fingerprint }, ownerId ?? undefined);
         assertCurrent();
@@ -161,7 +194,7 @@ export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId
       }
 
       if (persist && ownerId) retainDocumentSnapshot(ownerId, id, 'source', { filename: file.name }, file.name.replace(/\.(pdf|pptx)$/i, ''));
-      return { isRestored, id };
+      return { isRestored, id, pageCount };
     } finally {
       setIsLoading(false);
     }
@@ -232,6 +265,7 @@ export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId
     activeDocument,
     activeDocumentId,
     isLoading,
+    isRestoring,
     addDocument,
     removeDocument,
     updateDocumentId,

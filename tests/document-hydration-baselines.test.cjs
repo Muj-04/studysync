@@ -31,12 +31,27 @@ test('successful hydration admits present clean scopes but keeps missing cached 
  assert.equal(f.outbox.stageDocumentWrite(f.scope,[{canvas_data:'new edit'}]).expectedRevision,5);
  assert.equal(f.outbox.stageDocumentWrite({...f.scope,pageKey:'2'},[{canvas_data:'stale'}]).expectedRevision,null);
 });
-test('bookmark merge with local-only marks cannot certify the merged replacement',()=>{
- const f=setup(); f.data.set('bookmarks',{doc:[{id:'deleted'}]});
+test('bookmarks are certified after hydration even with cached local-only marks',()=>{
+ // Holding the scope back deadlocked bookmark saving for the document forever.
+ // The workspace merges local-only marks, so the next save carries them.
+ const f=setup(); f.data.set('bookmarks',{doc:[{id:'local-only'}]});
  const scope={...f.scope,collection:'bookmarks',pageKey:''};
  const batch=f.hydration.beginDocumentHydration('A','doc',['bookmarks']);
  batch.accept('bookmarks',[{id:'remote'}],()=>f.outbox.observeDocumentCollection(scope,5)); batch.complete();
- assert.equal(f.outbox.stageDocumentWrite(scope,[{id:'deleted'},{id:'remote'}]).expectedRevision,null);
+ const write=f.outbox.stageDocumentWrite(scope,[{id:'local-only'},{id:'remote'}]);
+ assert.equal(write.expectedRevision,5); assert.equal(write.status,'pending');
+});
+
+test('after a reload, a write with a known revision supersedes older blocked writes for the scope',()=>{
+ const f=setup(); const scope={...f.scope,collection:'bookmarks',pageKey:''};
+ const blocked=f.outbox.stageDocumentWrite(scope,[{id:'first'}]);
+ assert.equal(blocked.status,'blocked');
+ // New page load: fresh module state, same browser storage.
+ const outbox=loadSource('src/lib/documentOutbox.ts',f.mocks,new Map());
+ outbox.observeDocumentCollection(scope,3);
+ const next=outbox.stageDocumentWrite(scope,[{id:'first'},{id:'second'}]);
+ assert.equal(next.status,'pending'); assert.equal(next.expectedRevision,3);
+ assert.deepEqual(outbox.listDocumentWrites('A').map(w=>w.writeId),[next.writeId],'the blocked write no longer heads the queue');
 });
 
 test('filtered empty drawing rows do not certify the retained cached drawing',()=>{
@@ -62,4 +77,36 @@ test('queued text seeds are not certified until their React render commits',()=>
  assert.equal(render().notes[0]['doc:1'][0].content,'cached edited before render');
  assert.equal(f.outbox.listDocumentWrites('A')[0].expectedRevision,null);
  h.unmount();
+});
+
+test('retry sends a baseline-blocked write only when the server scope is empty',async()=>{
+ const f=setup(); const scope={...f.scope,collection:'bookmarks',pageKey:''};
+ f.outbox.stageDocumentWrite(scope,[{id:'mark'}]);
+ const outbox=loadSource('src/lib/documentOutbox.ts',f.mocks,new Map());
+ const seen=[]; const execute=async (entry)=>{ seen.push(entry.expectedRevision); return 1; };
+ await outbox.retryDocumentWrites('A',execute,async()=>'A');
+ assert.deepEqual(seen,[],'nothing is sent without a known revision');
+ outbox.observeDocumentCollection(scope,0);
+ await outbox.retryDocumentWrites('A',execute,async()=>'A');
+ assert.deepEqual(seen,[0]);
+ assert.equal(outbox.listDocumentWrites('A').length,0,'the write was acknowledged and cleared');
+});
+
+test('a blocked write from device A never overwrites newer rows saved by device B',async()=>{
+ const f=setup(); const scope={...f.scope,collection:'bookmarks',pageKey:''};
+ // Device A stages a write before it has any baseline for the scope.
+ f.outbox.stageDocumentWrite(scope,[{id:'stale-from-A'}]);
+ const outbox=loadSource('src/lib/documentOutbox.ts',f.mocks,new Map());
+ const sent=[]; const execute=async (entry)=>{ sent.push(entry); return 8; };
+ // Device B has since saved rows: device A reads the scope at revision 7.
+ outbox.observeDocumentCollection(scope,7);
+ await outbox.retryDocumentWrites('A',execute,async()=>'A');
+ await outbox.retryDocumentWrites('A',execute,async()=>'A');
+ assert.equal(sent.length,0,'the stale write is not sent over device B\'s rows');
+ const left=outbox.listDocumentWrites('A');
+ assert.equal(left.length,1,'the write is kept for recovery, not dropped');
+ assert.equal(left[0].status,'conflict');
+ assert.equal(left[0].expectedRevision,null,'it was not given device B\'s revision');
+ assert.deepEqual(left[0].rows,[{id:'stale-from-A'}]);
+ assert.match(left[0].error,/another device/);
 });

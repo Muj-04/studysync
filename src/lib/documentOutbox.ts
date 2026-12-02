@@ -73,8 +73,20 @@ export function stageDocumentWrite(scope: DocumentScope, rows: unknown[]): Docum
   if (!scope.ownerId || !scope.documentId || !scope.generation) throw new Error('Document ownership and generation are required');
   markDocumentCollectionEdited(scope.ownerId, scope.documentId, scope.collection, scope.pageKey);
   const writes = listDocumentWrites(scope.ownerId);
-  const predecessor = [...writes].reverse().find(entry => scopeKey(entry) === scopeKey(scope) && entry.writerId === writerId);
+  // A blocked write never reached the server; it must not pass its missing
+  // baseline (or its blocked status) on to newer writes.
+  const predecessor = [...writes].reverse().find(entry => scopeKey(entry) === scopeKey(scope) && entry.writerId === writerId && entry.status !== 'blocked');
   const revision = predecessor ? predecessor.expectedRevision : withheldScopes.has(editKey(scope.ownerId, scope.documentId, scope.collection, scope.pageKey)) ? null : observedRevisions.get(scopeKey(scope)) ?? null;
+  if (revision !== null && !storageGet(cancelledKey(scope.ownerId, scope.documentId))) {
+    // Every write replaces the whole scope, so this one supersedes older
+    // blocked writes for it. Left in place they sat at the head of the queue
+    // and stopped every later save for the scope.
+    for (const stale of writes) {
+      if (scopeKey(stale) !== scopeKey(scope) || stale.status !== 'blocked') continue;
+      storageRemove(`${entryKey(stale)}:attempt`);
+      storageRemove(entryKey(stale));
+    }
+  }
   const entry: DocumentWrite = {
     ...scope, writeId: crypto.randomUUID(), writerId, expectedRevision: revision,
     rows: JSON.parse(JSON.stringify(rows)), createdAt: Math.max(Date.now(), (writes.at(-1)?.createdAt ?? 0) + 1),
@@ -143,10 +155,29 @@ export function retryDocumentWrites(ownerId: string, execute: (entry: DocumentWr
     const candidates = listDocumentWrites(ownerId).sort((a, b) =>
       (storageGet<number>(`${entryKey(a)}:attempt`) ?? 0) - (storageGet<number>(`${entryKey(b)}:attempt`) ?? 0));
     let attempts = 0;
-    for (const entry of candidates) {
+    for (const candidate of candidates) {
+      let entry = candidate;
       const scope = scopeKey(entry);
       if (seen.has(scope)) continue;
       seen.add(scope);
+      // A write blocked only for lack of a baseline is resolved once this tab has
+      // read the scope's revision from the server. It may go on its own only when
+      // the server scope is empty (revision 0): there is nothing to overwrite.
+      // If the server already holds rows (possibly newer work from another
+      // device), sending it would replace them silently, so it becomes a
+      // conflict and the recovery panel lets the user keep or discard it.
+      if (entry.status === 'blocked' && entry.expectedRevision === null && observedRevisions.has(scope)
+        && !storageGet(cancelledKey(ownerId, entry.documentId))) {
+        const observed = observedRevisions.get(scope) ?? 0;
+        if (observed === 0) {
+          entry = { ...entry, status: 'pending', expectedRevision: 0 };
+          delete entry.error;
+        } else {
+          entry = { ...entry, status: 'conflict',
+            error: 'This document has newer changes saved from another device. Save a copy of this version or discard it.' };
+        }
+        persist(entryKey(entry), entry);
+      }
       if (entry.status !== 'pending') continue;
       if (nextDocumentWrite(entry)?.writeId !== entry.writeId) continue;
       if (await currentOwner() !== ownerId) return;

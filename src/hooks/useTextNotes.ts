@@ -1,5 +1,5 @@
 'use client';
-import { retainDocumentSnapshot } from '@/lib/documentRecovery';
+import { retainDocumentSnapshot, releaseDocumentSnapshot } from '@/lib/documentRecovery';
 import { markDocumentCollectionEdited } from '@/lib/documentOutbox';
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
 import type { TextNote } from '@/types';
@@ -102,6 +102,7 @@ export function useTextNotes(userId: string | null) {
             storageSet(pendingKey, stored);
           }
           if (pending.current[key] === pageNotes) delete pending.current[key];
+          releaseDocumentSnapshot(userId, key.slice(0, separator), `text_notes:${key.slice(separator + 1)}`, pageNotes);
         })
         .catch((error: unknown) => {
           console.error('Text notes could not be synced; local copy retained', error);

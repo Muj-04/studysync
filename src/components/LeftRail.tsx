@@ -4,13 +4,15 @@ import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard, BookOpen, Files, Layers, Video, Users, MessageCircle, Settings, CreditCard, Sparkles, Clock,
-  PanelLeftClose, PanelLeftOpen,
+  PanelLeftClose, PanelLeftOpen, Menu, X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { effectivePlanLimits, type Plan } from '@/lib/planLimits';
 import { getMyPrivateProfile } from '@/lib/supabase/profiles';
 import BrandMark from '@/components/BrandMark';
 import Wordmark from '@/components/Wordmark';
+import { useLanguage } from '@/contexts/LanguageContext';
+import type { TranslationKey } from '@/lib/i18n';
 
 /**
  * Shared left navigation rail used by the (app) route group. Replaces
@@ -24,23 +26,44 @@ import Wordmark from '@/components/Wordmark';
  */
 
 const STUDY_ITEMS = [
-  { href: '/dashboard',  label: 'Dashboard',  Icon: LayoutDashboard },
-  { href: '/workspace',  label: 'Workspace',  Icon: Files },
-  { href: '/library',    label: 'Library',    Icon: BookOpen },
-  { href: '/flashcards', label: 'Flashcards', Icon: Layers },
+  { href: '/dashboard',  labelKey: 'nav_dashboard',  Icon: LayoutDashboard },
+  { href: '/workspace',  labelKey: 'nav_workspace',  Icon: Files },
+  { href: '/library',    labelKey: 'nav_library',    Icon: BookOpen },
+  { href: '/flashcards', labelKey: 'nav_flashcards', Icon: Layers },
 ] as const;
 
 const COLLABORATE_ITEMS = [
-  { href: '/study-rooms', label: 'Study Rooms', Icon: Video },
-  { href: '/friends',     label: 'Friends',     Icon: Users },
-  { href: '/community',   label: 'Community',   Icon: MessageCircle },
+  { href: '/study-rooms', labelKey: 'nav_study_rooms', Icon: Video },
+  { href: '/friends',     labelKey: 'nav_friends',     Icon: Users },
+  { href: '/community',   labelKey: 'nav_community',   Icon: MessageCircle },
 ] as const;
 
 const COLLAPSED_STORAGE_KEY = 'studysync_main_sidebar_collapsed';
 
 export default function LeftRail() {
   const pathname = usePathname() ?? '';
-  const [collapsed, setCollapsed] = useState(false);
+  const { t } = useLanguage();
+  const [storedCollapsed, setCollapsed] = useState(false);
+  // Phones: the rail becomes a slide-out drawer opened from a slim top bar,
+  // so pages get the full screen width instead of ~40% of it.
+  const [isMobile, setIsMobile] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 767px)');
+    const update = () => { setIsMobile(query.matches); if (!query.matches) setDrawerOpen(false); };
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  const [drawerPath, setDrawerPath] = useState(pathname);
+  if (drawerPath !== pathname) { setDrawerPath(pathname); setDrawerOpen(false); }
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawerOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawerOpen]);
+  const collapsed = isMobile ? false : storedCollapsed;
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -67,19 +90,43 @@ export default function LeftRail() {
   };
 
   return (
+    <>
+    {isMobile && (
+      <div className="mobile-topbar" style={{
+        position: 'fixed', top: 0, insetInlineStart: 0, insetInlineEnd: 0, height: 48, zIndex: 60,
+        display: 'flex', alignItems: 'center', gap: 10, padding: '0 12px',
+        background: 'var(--bg-sidebar)', borderBottom: '1px solid var(--border-subtle)',
+      }}>
+        <button type="button" aria-label={t('rail_open_menu')} aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}
+          style={{ width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'transparent', color: 'var(--text-1)', cursor: 'pointer' }}>
+          <Menu size={18} aria-hidden="true" />
+        </button>
+        <a href="/dashboard" aria-label="StudySync dashboard" style={{ display: 'flex', alignItems: 'center', gap: 8, textDecoration: 'none' }}>
+          <BrandMark size={24} />
+          <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-1)' }}><Wordmark tone="auto" /></span>
+        </a>
+      </div>
+    )}
+    {isMobile && drawerOpen && (
+      <div aria-hidden="true" onClick={() => setDrawerOpen(false)}
+        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 69 }} />
+    )}
     <aside
       className="left-rail"
+      aria-hidden={isMobile && !drawerOpen ? true : undefined}
       style={{
-        width: collapsed ? 64 : 220,
+        width: collapsed ? 64 : isMobile ? 260 : 220,
         flexShrink: 0,
         background: 'var(--bg-sidebar)',
         borderRight: '1px solid var(--border-subtle)',
-        display: 'flex',
+        display: isMobile && !drawerOpen ? 'none' : 'flex',
         flexDirection: 'column',
         height: '100vh',
-        position: 'sticky',
+        position: isMobile ? 'fixed' : 'sticky',
         top: 0,
-        zIndex: 50,
+        insetInlineStart: isMobile ? 0 : undefined,
+        zIndex: isMobile ? 70 : 50,
+        boxShadow: isMobile ? '0 10px 40px rgba(0,0,0,0.5)' : undefined,
         fontFamily: 'var(--font-body)',
         transition: 'width 0.2s ease',
       }}
@@ -114,7 +161,12 @@ export default function LeftRail() {
           )}
         </a>
 
-        {!collapsed && (
+        {isMobile ? (
+          <button type="button" aria-label={t('rail_close_menu')} onClick={() => setDrawerOpen(false)}
+            style={{ width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, border: 'none', background: 'transparent', color: 'var(--text-2)', cursor: 'pointer' }}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        ) : !collapsed && (
           <CollapseButton collapsed={collapsed} onClick={toggleCollapsed} />
         )}
       </div>
@@ -130,12 +182,12 @@ export default function LeftRail() {
         aria-label="Main navigation"
         style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: collapsed ? '0 10px' : '0 12px', minHeight: 0 }}
       >
-        <RailSection label="Study"        items={STUDY_ITEMS}        pathname={pathname} collapsed={collapsed} />
-        <RailSection label="Collaborate"  items={COLLABORATE_ITEMS}  pathname={pathname} collapsed={collapsed} />
+        <RailSection label={t('rail_study')} items={STUDY_ITEMS}        pathname={pathname} collapsed={collapsed} />
+        <RailSection label={t('rail_collaborate')} items={COLLABORATE_ITEMS}  pathname={pathname} collapsed={collapsed} />
 
         <div style={{ height: collapsed ? 8 : 14 }} />
-        <RailItem href="/settings" label="Settings" Icon={Settings} pathname={pathname} collapsed={collapsed} />
-        <RailItem href="/pricing" label="Pricing" Icon={CreditCard} pathname={pathname} collapsed={collapsed} />
+        <RailItem href="/settings" label={t('nav_settings')} Icon={Settings} pathname={pathname} collapsed={collapsed} />
+        <RailItem href="/pricing" label={t('nav_pricing')} Icon={CreditCard} pathname={pathname} collapsed={collapsed} />
       </nav>
 
       {/* Bottom usage widgets */}
@@ -151,6 +203,7 @@ export default function LeftRail() {
         <UsageWidget kind="study" collapsed={collapsed} />
       </div>
     </aside>
+    </>
   );
 }
 
@@ -188,10 +241,11 @@ function RailSection({
   label, items, pathname, collapsed,
 }: {
   label: string;
-  items: ReadonlyArray<{ href: string; label: string; Icon: React.ElementType }>;
+  items: ReadonlyArray<{ href: string; labelKey: TranslationKey; Icon: React.ElementType }>;
   pathname: string;
   collapsed: boolean;
 }) {
+  const { t } = useLanguage();
   return (
     <div style={{ marginBottom: collapsed ? 10 : 8 }}>
       {!collapsed && (
@@ -208,7 +262,7 @@ function RailSection({
       )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
         {items.map((it) => (
-          <RailItem key={it.href} {...it} pathname={pathname} collapsed={collapsed} />
+          <RailItem key={it.href} href={it.href} Icon={it.Icon} label={t(it.labelKey)} pathname={pathname} collapsed={collapsed} />
         ))}
       </div>
     </div>
@@ -270,6 +324,7 @@ function RailItem({
 // Both queries are RLS-scoped to the caller; we don't need plan/billing here.
 
 function UsageWidget({ kind, collapsed }: { kind: 'ai' | 'study'; collapsed: boolean }) {
+  const { t } = useLanguage();
   const [data, setData] = useState<{ value: number; max: number } | null>(null);
 
   useEffect(() => {
@@ -325,9 +380,9 @@ function UsageWidget({ kind, collapsed }: { kind: 'ai' | 'study'; collapsed: boo
     return (
       <Widget
         Icon={Sparkles}
-        label="AI Usage"
+        label={t('rail_ai_usage')}
         right={display}
-        sub="This month"
+        sub={t('rail_this_month')}
         ratio={ratio}
         barColor="var(--accent)"
         collapsed={collapsed}
@@ -344,9 +399,9 @@ function UsageWidget({ kind, collapsed }: { kind: 'ai' | 'study'; collapsed: boo
   return (
     <Widget
       Icon={Clock}
-      label="Study Time"
+      label={t('rail_study_time')}
       right={display}
-      sub="This week"
+      sub={t('rail_this_week')}
       ratio={ratio}
       barColor="var(--green)"
       collapsed={collapsed}

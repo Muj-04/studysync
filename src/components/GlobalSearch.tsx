@@ -1,8 +1,11 @@
 'use client';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Search, X, FileText, Mic, Bookmark, File } from 'lucide-react';
+import { Search, X, FileText, Mic, Bookmark, File, Layers } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { globalSearch } from '@/lib/supabase/db';
 import type { GlobalSearchResult } from '@/lib/supabase/db';
+import { useLanguage } from '@/contexts/LanguageContext';
+import type { TranslationKey } from '@/lib/i18n';
 
 interface Props {
   onClose: () => void;
@@ -14,13 +17,15 @@ const TYPE_ICON: Record<GlobalSearchResult['type'], React.ReactNode> = {
   text_note:  <FileText size={13} />,
   voice_note: <Mic size={13} />,
   bookmark:   <Bookmark size={13} />,
+  flashcard:  <Layers size={13} />,
 };
 
-const TYPE_LABEL: Record<GlobalSearchResult['type'], string> = {
-  document:   'Document',
-  text_note:  'Note',
-  voice_note: 'Voice Note',
-  bookmark:   'Bookmark',
+const TYPE_LABEL: Record<GlobalSearchResult['type'], TranslationKey> = {
+  document:   'gs_group_document',
+  text_note:  'gs_group_text_note',
+  voice_note: 'gs_group_voice_note',
+  bookmark:   'gs_group_bookmark',
+  flashcard:  'gs_group_flashcard',
 };
 
 const TYPE_COLOR: Record<GlobalSearchResult['type'], string> = {
@@ -28,6 +33,7 @@ const TYPE_COLOR: Record<GlobalSearchResult['type'], string> = {
   text_note:  '#22c55e',
   voice_note: '#f59e0b',
   bookmark:   '#ec4899',
+  flashcard:  '#8b5cf6',
 };
 
 function group(results: GlobalSearchResult[]) {
@@ -40,6 +46,8 @@ function group(results: GlobalSearchResult[]) {
 }
 
 export default function GlobalSearch({ onClose, onNavigate }: Props) {
+  const router = useRouter();
+  const { t } = useLanguage();
   const [query, setQuery]       = useState('');
   const [results, setResults]   = useState<GlobalSearchResult[]>([]);
   const [loading, setLoading]   = useState(false);
@@ -63,8 +71,9 @@ export default function GlobalSearch({ onClose, onNavigate }: Props) {
   }
 
   function handleSelect(r: GlobalSearchResult) {
-    onNavigate(r.docId, r.pageNum);
     onClose();
+    if (r.type === 'flashcard') { router.push('/flashcards'); return; }
+    onNavigate(r.docId, r.pageNum);
   }
 
   // Flatten results for keyboard nav
@@ -78,7 +87,7 @@ export default function GlobalSearch({ onClose, onNavigate }: Props) {
   }
 
   const grouped = group(results);
-  const order: GlobalSearchResult['type'][] = ['document', 'text_note', 'voice_note', 'bookmark'];
+  const order: GlobalSearchResult['type'][] = ['document', 'text_note', 'voice_note', 'bookmark', 'flashcard'];
   let runningIdx = 0;
 
   return (
@@ -117,7 +126,7 @@ export default function GlobalSearch({ onClose, onNavigate }: Props) {
             ref={inputRef}
             value={query}
             onChange={handleInput}
-            placeholder="Search notes, bookmarks, documents…"
+            placeholder={t('gs_placeholder')}
             style={{
               flex: 1, background: 'none', border: 'none', outline: 'none',
               fontSize: 14, color: 'var(--text-1)', fontFamily: 'inherit',
@@ -133,6 +142,7 @@ export default function GlobalSearch({ onClose, onNavigate }: Props) {
           )}
           <button
             onClick={onClose}
+            aria-label={t('gs_close')}
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-3)', display: 'flex', padding: 2 }}
           >
             <X size={15} />
@@ -143,13 +153,13 @@ export default function GlobalSearch({ onClose, onNavigate }: Props) {
         <div style={{ overflowY: 'auto', flex: 1 }}>
           {!query.trim() && (
             <div style={{ padding: '24px 16px', textAlign: 'center' }}>
-              <p style={{ fontSize: 12.5, color: 'var(--text-3)' }}>Type to search across all your documents, notes, and bookmarks.</p>
+              <p style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{t('gs_empty_hint')}</p>
             </div>
           )}
 
           {query.trim() && !loading && results.length === 0 && (
             <div style={{ padding: '24px 16px', textAlign: 'center' }}>
-              <p style={{ fontSize: 12.5, color: 'var(--text-3)' }}>No results for &ldquo;{query}&rdquo;</p>
+              <p style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{t('gs_no_results').replace('{q}', query)}</p>
             </div>
           )}
 
@@ -166,7 +176,7 @@ export default function GlobalSearch({ onClose, onNavigate }: Props) {
                   display: 'flex', alignItems: 'center', gap: 6,
                 }}>
                   <span style={{ color: TYPE_COLOR[type] }}>{TYPE_ICON[type]}</span>
-                  {TYPE_LABEL[type]}s
+                  {t(TYPE_LABEL[type])}
                 </div>
 
                 {items.map((r) => {
@@ -218,9 +228,9 @@ export default function GlobalSearch({ onClose, onNavigate }: Props) {
             borderTop: '1px solid var(--border)',
             display: 'flex', gap: 12, alignItems: 'center',
           }}>
-            <Hint keys={['↑', '↓']} label="navigate" />
-            <Hint keys={['Enter']} label="open" />
-            <Hint keys={['Esc']} label="close" />
+            <Hint keys={['↑', '↓']} label={t('gs_hint_navigate')} />
+            <Hint keys={['Enter']} label={t('gs_hint_open')} />
+            <Hint keys={['Esc']} label={t('gs_hint_close')} />
           </div>
         )}
       </div>
