@@ -45,18 +45,6 @@
   text-decoration: none;
 }
 
-.brand span,
-.mobileBrand span {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  color: #fff;
-  background: linear-gradient(135deg, #8954ef, #6432d3);
-  box-shadow: 0 8px 20px rgba(107, 57, 213, 0.26);
-}
-
 .storyCopy {
   position: relative;
   z-index: 2;

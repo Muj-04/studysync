@@ -21,6 +21,7 @@ import {
 } from '@/lib/profileHandle';
 import styles from './RegisterPage.module.css';
 import BrandMark from '@/components/BrandMark';
+import Wordmark from '@/components/Wordmark';
 
 const OAUTH_REDIRECT = 'https://pdf-study-workspace.vercel.app/auth/callback';
 
@@ -204,7 +205,7 @@ export default function RegisterPage() {
       <section className={styles.storyPanel} aria-label="Why students choose StudySync">
         <Link href="/" className={styles.brand} aria-label="StudySync home">
           <BrandMark size={32} />
-          StudySync
+          <Wordmark tone="light" />
         </Link>
 
         <div className={styles.storyCopy}>
@@ -234,7 +235,7 @@ export default function RegisterPage() {
         <div className={styles.formGlow} />
         <div className={styles.card}>
           <Link href="/" className={styles.mobileBrand} aria-label="StudySync home">
-            <BrandMark size={32} />StudySync
+            <BrandMark size={32} /><Wordmark tone="light" />
           </Link>
           <h2>Create your account</h2>
           <p className={styles.subtitle}>Let&apos;s get your study space ready.</p>

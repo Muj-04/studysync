@@ -21,12 +21,13 @@ import AuthCaptcha from '@/components/AuthCaptcha';
 import { useAuthCaptcha } from '@/hooks/useAuthCaptcha';
 import styles from './forgot-password.module.css';
 import BrandMark from '@/components/BrandMark';
+import Wordmark from '@/components/Wordmark';
 
 function Brand() {
   return (
     <Link href="/" className={styles.brand} aria-label="StudySync home">
       <BrandMark size={34} />
-      <span>StudySync</span>
+      <Wordmark tone="light" />
     </Link>
   );
 }

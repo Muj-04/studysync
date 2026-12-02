@@ -9,7 +9,7 @@ interface BrandMarkProps {
 }
 
 /**
- * The StudySync logo mark (sync arrows, page and pencil on a dark rounded tile).
+ * The StudySync logo mark (sync arrows, page and pencil), transparent background.
  * Decorative: every place it appears already shows the "StudySync" name next to it
  * or has its own aria-label, so the image itself is hidden from screen readers.
  */
@@ -24,7 +24,7 @@ export default function BrandMark({ size = 32, className, style }: BrandMarkProp
       aria-hidden="true"
       draggable={false}
       className={className}
-      style={{ display: 'block', flexShrink: 0, borderRadius: Math.round(size * 0.225), ...style }}
+      style={{ display: 'block', flexShrink: 0, objectFit: 'contain', ...style }}
     />
   );
 }

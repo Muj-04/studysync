@@ -8,6 +8,7 @@ import {
 import LandingHero from '@/components/LandingHero';
 import { createClient } from '@/lib/supabase/client';
 import BrandMark from '@/components/BrandMark';
+import Wordmark from '@/components/Wordmark';
 
 // ── Auth redirect ─────────────────────────────────────────────────────────────
 
@@ -88,9 +89,9 @@ function NavBar() {
     }}>
       {/* Logo */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <BrandMark size={32} style={{ boxShadow: '0 0 16px rgba(124,58,237,0.45)' }} />
+        <BrandMark size={34} />
         <span style={{ fontSize: 16, fontWeight: 700, color: '#fff', letterSpacing: '-0.02em' }}>
-          StudySync
+          <Wordmark tone="dark" />
         </span>
       </div>
 
@@ -426,8 +427,8 @@ export default function LandingPage() {
           {/* Brand */}
           <div style={{ flex: '1 1 220px', minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-              <BrandMark size={30} style={{ boxShadow: '0 0 12px rgba(124,58,237,0.4)' }} />
-              <span style={{ fontSize: 15, fontWeight: 700, color: '#fff', letterSpacing: '-0.02em' }}>StudySync</span>
+              <BrandMark size={32} />
+              <span style={{ fontSize: 15, fontWeight: 700, color: '#fff', letterSpacing: '-0.02em' }}><Wordmark tone="dark" /></span>
             </div>
             <p style={{ fontSize: 13.5, color: 'rgba(255,255,255,0.4)', lineHeight: 1.65, margin: 0, maxWidth: 240 }}>
               The collaborative PDF workspace for students who take studying seriously.

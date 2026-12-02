@@ -77,3 +77,34 @@ test('BrandMark is decorative and points at the shipped asset', () => {
   assert.match(src, /alt=""/);
   assert.match(src, /aria-hidden="true"/);
 });
+
+test('in-app logo has no box: the mark is a transparent RGBA image', () => {
+  const buf = fs.readFileSync(path.join(root, 'public/brand/studysync-mark.png'));
+  assert.equal(buf[25], 6, 'PNG colour type 6 = RGBA (transparent background)');
+  assert.doesNotMatch(read('src/components/BrandMark.tsx'), /borderRadius/, 'no rounded tile');
+});
+
+test('wordmark: "Study" inherits the text colour, "Sync" is brand purple', () => {
+  const src = read('src/components/Wordmark.tsx');
+  assert.match(src, /Study<span[^>]*color: SYNC_COLOR\[tone\][^>]*>Sync<\/span>/);
+  assert.match(src, /dark: '#8B5CF6'/);
+  assert.match(src, /light: '#7540DF'/);
+  const css = read('src/app/globals.css');
+  assert.match(css, /:root \{\n  --brand-sync: #8B5CF6/);
+  assert.match(css, /\[data-theme="light"\] \{\n  --brand-sync: #7540DF/);
+  for (const [file, tone] of [
+    ['src/components/LeftRail.tsx', 'auto'],
+    ['src/app/page.tsx', 'dark'],
+    ['src/app/login/page.tsx', 'light'],
+    ['src/app/register/page.tsx', 'light'],
+    ['src/app/forgot-password/page.tsx', 'light'],
+    ['src/app/reset-password/page.tsx', 'light'],
+  ]) {
+    assert.match(read(file), new RegExp(`<Wordmark tone="${tone}" />`), `${file} uses the ${tone} wordmark`);
+  }
+});
+
+test('old icon-box styles that would wrap the wordmark span are gone', () => {
+  assert.doesNotMatch(read('src/app/register/RegisterPage.module.css'), /\.brand span,\n\.mobileBrand span/);
+  assert.doesNotMatch(read('src/app/login/page.tsx'), /\.login-brand > span, \.mobile-brand > span/);
+});

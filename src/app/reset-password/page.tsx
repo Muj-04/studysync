@@ -7,6 +7,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import styles from './reset-password.module.css';
 import BrandMark from '@/components/BrandMark';
+import Wordmark from '@/components/Wordmark';
 
 type Status = 'loading' | 'ready' | 'invalid' | 'done';
 
@@ -18,7 +19,7 @@ function Brand({ compact = false }: { compact?: boolean }) {
       aria-label="StudySync home"
     >
       <BrandMark size={compact ? 32 : 34} />
-      <span>StudySync</span>
+      <Wordmark tone="light" />
     </Link>
   );
 }
