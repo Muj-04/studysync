@@ -1,4 +1,4 @@
-import { retainDocumentSnapshot } from '@/lib/documentRecovery';
+import { retainDocumentSnapshot, releaseDocumentSnapshot } from '@/lib/documentRecovery';
 import { markDocumentCollectionEdited } from '@/lib/documentOutbox';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { storageGet, storageSet, KEYS } from '@/lib/storage';
@@ -69,6 +69,8 @@ export function usePDFPageImages(expectedOwner?: string | null) {
       const uid = await ensureUserId();
       if (!uid || !isCurrent()) return;
       await dbSavePageImages(docId, pageNumber, images, ownerAtEdit ?? uid);
+      // The server has these exact images; a later edit keeps its own capture.
+      releaseDocumentSnapshot(ownerAtEdit ?? uid, docId, `page_images:${pageNumber}`, images);
       // A superseded/cancelled save must not acknowledge a later edit or mount.
       if (!isCurrent() || storageGet(pendingKey) === null) return;
       pendingPages.current.delete(pageKey);

@@ -1,4 +1,4 @@
-import { retainDocumentSnapshot } from '@/lib/documentRecovery';
+import { retainDocumentSnapshot, releaseDocumentSnapshot } from '@/lib/documentRecovery';
 import { markDocumentCollectionEdited } from '@/lib/documentOutbox';
 import { useClientReady } from './useClientReady';
 import { useState, useCallback, useEffect, useRef } from 'react';
@@ -85,7 +85,11 @@ export function usePDFDrawings(expectedOwner?: string | null) {
       return next;
     });
     if (userIdRef.current) {
-      void dbSaveDrawing(documentId, String(page), data, expectedOwner ?? userIdRef.current ?? undefined).then(acknowledge).catch((error: unknown) => {
+      const owner = expectedOwner ?? userIdRef.current;
+      void dbSaveDrawing(documentId, String(page), data, owner ?? undefined).then(() => {
+        acknowledge();
+        releaseDocumentSnapshot(owner, documentId, `drawing:${page}`, data);
+      }).catch((error: unknown) => {
         console.warn('[Drawings] remote save failed; local drawing retained:', error);
       });
     }

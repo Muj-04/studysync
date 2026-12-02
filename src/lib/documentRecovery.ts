@@ -49,6 +49,61 @@ export function retainDocumentSnapshot(ownerId: string | null, documentId: strin
     throw new Error('Recovery storage is full. Export your work before closing this tab.');
   }
 }
+/** Key order-independent JSON, so a server row equals the local value it came from. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value as Record<string, unknown>).sort()
+      .filter(k => (value as Record<string, unknown>)[k] !== undefined)
+      .map(k => `${JSON.stringify(k)}:${stableJson((value as Record<string, unknown>)[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+function dropSnapshot(key: string): void {
+  memory.delete(key);
+  storageRemove(key);
+}
+/**
+ * The server confirmed a write: drop this tab's capture of exactly that value.
+ * A newer edit made while the save was in flight keeps its snapshot.
+ */
+export function releaseDocumentSnapshot(ownerId: string | null | undefined, documentId: string, kind: string, value: unknown, captureId = tab): void {
+  if (!ownerId) return;
+  // Releasing is housekeeping after a successful save: it must never turn
+  // that save into a failure. If it cannot run, the capture simply stays.
+  try {
+    const key = `${recoveryKey(ownerId)}${encodeURIComponent(documentId)}:${encodeURIComponent(kind)}:${captureId}`;
+    const current = memory.get(key) ?? storageGet<Snapshot>(key);
+    if (!current || stableJson(current.value) !== stableJson(value)) return;
+    dropSnapshot(key);
+  } catch { return; }
+  for (const listener of listeners) listener();
+}
+/**
+ * Captures from earlier page loads cannot be released by their tab. When the
+ * server copy read back for a kind is identical to a capture, nothing would be
+ * lost by dropping it. `confirmed` lists kinds whose existence alone is proof
+ * (the document registration for `source`). Anything that differs is kept.
+ */
+export function reconcileDocumentRecovery(ownerId: string | null | undefined, documentId: string, remote: Record<string, unknown>, confirmed: string[] = []): number {
+  if (!ownerId) return 0;
+  let dropped = 0;
+  try {
+    const docPrefix = `${recoveryKey(ownerId)}${encodeURIComponent(documentId)}:`;
+    const keys = new Set([...storageKeys(docPrefix), ...[...memory.keys()].filter(k => k.startsWith(docPrefix))]);
+    for (const key of keys) {
+      const snapshot = memory.get(key) ?? storageGet<Snapshot>(key);
+      if (!snapshot || snapshot.documentId !== documentId) continue;
+      const same = confirmed.includes(snapshot.kind)
+        || (Object.prototype.hasOwnProperty.call(remote, snapshot.kind) && stableJson(remote[snapshot.kind]) === stableJson(snapshot.value));
+      if (!same) continue;
+      dropSnapshot(key);
+      dropped++;
+    }
+  } catch { /* housekeeping only: anything not dropped stays recoverable */ }
+  if (dropped) for (const listener of listeners) listener();
+  return dropped;
+}
 export function preserveDocumentBeforeRemoval(ownerId: string, documentId: string, name: string): void {
   const retained = listLocalDocumentRecovery(ownerId).find(entry => entry.documentId === documentId)?.alternatives ?? [];
   const capture = (kind: string, value: unknown) => {
