@@ -9,8 +9,10 @@ import { getStoredPdf } from '@/lib/pdfStore';
 import { discardRecoveryAudio, readRecoveryAudio } from '@/lib/recoveryAudio';
 import { assertDocumentOwner } from '@/lib/supabase/documentProtocol';
 import { retryPendingDocumentWrites } from '@/lib/supabase/documentCollections';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { ownerId: string | null; voiceNotes: VoiceNote[]; openCopy: (file: File, id: string) => Promise<unknown> }) {
+  const { t } = useLanguage();
   const [listing, setListing] = useState<{ ownerId: string | null; items: { id: string; local?: LocalDocumentRecovery; pending: DocumentWrite[] }[] }>({ ownerId: null, items: [] });
   const items = listing.ownerId === ownerId ? listing.items : [];
   const lifetime = useRef({ ownerId, active: false });
@@ -85,39 +87,41 @@ export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { owner
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
       <AlertTriangle size={15} aria-hidden="true" style={{ color: '#f59e0b', flexShrink: 0 }} />
       <span style={{ flex: '1 1 260px', minWidth: 0, color: 'var(--text-1)', fontWeight: 500 }}>
-        Some changes on this device weren&apos;t saved
-        <span style={{ color: 'var(--text-3)', fontWeight: 400 }}> · {total} {total === 1 ? 'change' : 'changes'} in {items.length} {items.length === 1 ? 'document' : 'documents'}</span>
+        {t('rec_title')}
+        <span style={{ color: 'var(--text-3)', fontWeight: 400 }}> · {t('rec_summary')
+          .replace('{changes}', t(total === 1 ? 'rec_change' : 'rec_changes').replace('{n}', String(total)))
+          .replace('{docs}', t(items.length === 1 ? 'rec_document' : 'rec_documents').replace('{n}', String(items.length)))}</span>
       </span>
       <button type="button" disabled={busy} style={primary} onClick={() => void action(async () => {
         await retryPendingDocumentWrites(owner);
-        return 'Tried again. Anything still listed couldn\'t be saved; save a copy or discard it.';
-      })}>{busy ? 'Working…' : 'Try again'}</button>
+        return t('rec_tried');
+      })}>{busy ? t('rec_working') : t('rec_try_again')}</button>
       <button type="button" style={ghost} aria-expanded={open} onClick={() => setOpen(!open)}>
-        Review {open ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
+        {t('rec_review')} {open ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
       </button>
-      <button type="button" style={iconBtn} aria-label="Hide until next visit" title="Hide until next visit" onClick={() => setDismissed(true)}>
+      <button type="button" style={iconBtn} aria-label={t('rec_hide')} title={t('rec_hide')} onClick={() => setDismissed(true)}>
         <X size={14} aria-hidden="true" />
       </button>
     </div>
 
     {open && <ul style={{ listStyle: 'none', margin: '10px 0 2px', padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
       {items.map(item => {
-        const name = item.local?.name ?? 'Untitled document';
+        const name = item.local?.name ?? t('rec_untitled');
         const count = changeCount(item);
         const confirming = confirmDiscard === item.id;
         return <li key={item.id} style={row}>
           <div style={{ flex: '1 1 220px', minWidth: 0 }}>
             <div style={{ color: 'var(--text-1)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
-            <div style={{ color: 'var(--text-3)', fontSize: 12 }}>{count} unsaved {count === 1 ? 'change' : 'changes'} kept in this browser</div>
+            <div style={{ color: 'var(--text-3)', fontSize: 12 }}>{count === 1 ? t('rec_kept_one') : t('rec_kept').replace('{n}', String(count))}</div>
           </div>
           {confirming ? <div role="alertdialog" aria-label={`Discard changes for ${name}`} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ color: 'var(--text-2)', fontSize: 12.5 }}>Delete these changes? This can&apos;t be undone.</span>
-            <button type="button" style={ghost} disabled={busy} onClick={() => setConfirmDiscard(null)}>Cancel</button>
-            <button type="button" style={danger} disabled={busy} onClick={() => discard(item.id, name)}>Discard</button>
+            <span style={{ color: 'var(--text-2)', fontSize: 12.5 }}>{t('rec_confirm')}</span>
+            <button type="button" style={ghost} disabled={busy} onClick={() => setConfirmDiscard(null)}>{t('rec_cancel')}</button>
+            <button type="button" style={danger} disabled={busy} onClick={() => discard(item.id, name)}>{t('rec_discard')}</button>
           </div> : <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={ghost} disabled={busy} onClick={() => saveCopy(item.id, name)}>Save a copy</button>
-            <button type="button" style={ghost} disabled={busy} onClick={() => void action(() => exportDocument(item.id))}>Download</button>
-            <button type="button" style={dangerGhost} disabled={busy} onClick={() => setConfirmDiscard(item.id)}>Discard</button>
+            <button type="button" style={ghost} disabled={busy} onClick={() => saveCopy(item.id, name)}>{t('rec_save_copy')}</button>
+            <button type="button" style={ghost} disabled={busy} onClick={() => void action(() => exportDocument(item.id))}>{t('rec_download')}</button>
+            <button type="button" style={dangerGhost} disabled={busy} onClick={() => setConfirmDiscard(item.id)}>{t('rec_discard')}</button>
           </div>}
         </li>;
       })}

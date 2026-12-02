@@ -31,7 +31,8 @@ test('the panel renders parsed cards with a Save as deck action', () => {
   const src = fs.readFileSync('src/components/AIAssistantTabContent.tsx', 'utf8');
   assert.match(src, /action === 'flashcards' \? parseFlashcards\(response\) : null/);
   assert.match(src, /createFlashcardDeck\(\{/);
-  assert.match(src, /'Save as deck'/);
+  assert.match(src, /t\('ai_save_deck'\)/);
+  assert.match(fs.readFileSync('src/lib/i18n.ts', 'utf8'), /ai_save_deck: 'Save as deck'/);
   assert.match(src, /docId: documentId \?\? null/);
   const page = fs.readFileSync('src/app/(app)/workspace/page.tsx', 'utf8');
   assert.match(page, /documentId=\{activeDocument\?\.id\}/);

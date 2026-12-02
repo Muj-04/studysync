@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Search, X, FileText, Mic, Bookmark, File } from 'lucide-react';
+import { Search, X, FileText, Mic, Bookmark, File, Layers } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { globalSearch } from '@/lib/supabase/db';
 import type { GlobalSearchResult } from '@/lib/supabase/db';
 
@@ -14,6 +15,7 @@ const TYPE_ICON: Record<GlobalSearchResult['type'], React.ReactNode> = {
   text_note:  <FileText size={13} />,
   voice_note: <Mic size={13} />,
   bookmark:   <Bookmark size={13} />,
+  flashcard:  <Layers size={13} />,
 };
 
 const TYPE_LABEL: Record<GlobalSearchResult['type'], string> = {
@@ -21,6 +23,7 @@ const TYPE_LABEL: Record<GlobalSearchResult['type'], string> = {
   text_note:  'Note',
   voice_note: 'Voice Note',
   bookmark:   'Bookmark',
+  flashcard:  'Flashcard',
 };
 
 const TYPE_COLOR: Record<GlobalSearchResult['type'], string> = {
@@ -28,6 +31,7 @@ const TYPE_COLOR: Record<GlobalSearchResult['type'], string> = {
   text_note:  '#22c55e',
   voice_note: '#f59e0b',
   bookmark:   '#ec4899',
+  flashcard:  '#8b5cf6',
 };
 
 function group(results: GlobalSearchResult[]) {
@@ -40,6 +44,7 @@ function group(results: GlobalSearchResult[]) {
 }
 
 export default function GlobalSearch({ onClose, onNavigate }: Props) {
+  const router = useRouter();
   const [query, setQuery]       = useState('');
   const [results, setResults]   = useState<GlobalSearchResult[]>([]);
   const [loading, setLoading]   = useState(false);
@@ -63,8 +68,9 @@ export default function GlobalSearch({ onClose, onNavigate }: Props) {
   }
 
   function handleSelect(r: GlobalSearchResult) {
-    onNavigate(r.docId, r.pageNum);
     onClose();
+    if (r.type === 'flashcard') { router.push('/flashcards'); return; }
+    onNavigate(r.docId, r.pageNum);
   }
 
   // Flatten results for keyboard nav
@@ -78,7 +84,7 @@ export default function GlobalSearch({ onClose, onNavigate }: Props) {
   }
 
   const grouped = group(results);
-  const order: GlobalSearchResult['type'][] = ['document', 'text_note', 'voice_note', 'bookmark'];
+  const order: GlobalSearchResult['type'][] = ['document', 'text_note', 'voice_note', 'bookmark', 'flashcard'];
   let runningIdx = 0;
 
   return (

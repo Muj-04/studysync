@@ -62,15 +62,18 @@ test('discardDocumentWrites reports how many writes it removed', () => {
   assert.equal(outbox.discardDocumentWrites('A', 'doc'), 0);
 });
 
-test('the notice is plain language, hidden when empty, and Discard asks first', () => {
+test('the notice is plain language, hidden when empty, translated, and Discard asks first', () => {
   const src = fs.readFileSync('src/components/DocumentRecoveryPanel.tsx', 'utf8');
+  const i18n = fs.readFileSync('src/lib/i18n.ts', 'utf8');
   assert.match(src, /if \(!ownerId \|\| dismissed \|\| items\.length === 0\) return null;/, 'nothing shown without recovery data');
-  assert.match(src, /Some changes on this device weren&apos;t saved/);
-  for (const label of ['Try again', 'Review', 'Save a copy', 'Download', 'Discard', 'Cancel']) {
-    assert.match(src, new RegExp(`>${label}<|'${label}'|\\{busy \\? 'Working…' : '${label}'\\}|>\\s*${label} \\{`), `${label} button`);
+  const copy = { rec_title: "Some changes on this device weren\\'t saved", rec_try_again: 'Try again', rec_review: 'Review', rec_save_copy: 'Save a copy',
+    rec_download: 'Download', rec_discard: 'Discard', rec_cancel: 'Cancel', rec_confirm: "Delete these changes? This can\\'t be undone." };
+  for (const [key, english] of Object.entries(copy)) {
+    assert.ok(src.includes(`t('${key}')`), `${key} is rendered through translations`);
+    assert.ok(i18n.includes(`${key}: '${english}'`), `${key} English copy`);
+    assert.equal(i18n.split(`  ${key}: `).length - 1, 2, `${key} has an Arabic translation`);
   }
-  assert.match(src, /Delete these changes\? This can&apos;t be undone\./, 'confirmation text');
-  assert.match(src, /onClick=\{\(\) => setConfirmDiscard\(item\.id\)\}>Discard</, 'first click only asks');
-  assert.match(src, /onClick=\{\(\) => discard\(item\.id, name\)\}>Discard</, 'second click discards');
+  assert.match(src, /onClick=\{\(\) => setConfirmDiscard\(item\.id\)\}>\{t\('rec_discard'\)\}</, 'first click only asks');
+  assert.match(src, /onClick=\{\(\) => discard\(item\.id, name\)\}>\{t\('rec_discard'\)\}</, 'second click discards');
   assert.doesNotMatch(src, /retained writes|Deletion wins|cloud revision|Export recovery ZIP/, 'no developer jargon');
 });

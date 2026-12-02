@@ -60,7 +60,7 @@ export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId
 
   // Auto-restore previously opened PDFs from IndexedDB on mount
   useEffect(() => {
-    if (!persist) { setIsRestoring(false); return; }
+    if (!persist) return; // isRestoring starts false when nothing is restored
     if (ownerId === null) return;
     let cancelled = false;
     (async () => {

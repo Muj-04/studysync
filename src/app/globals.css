@@ -354,3 +354,8 @@ button:active:not(:disabled) {
 [dir="rtl"] .animate-slide-up {
   animation-name: slide-up; /* keep vertical slide, no horizontal flip needed */
 }
+
+/* Phones: the main rail is a drawer; leave room for its fixed top bar. */
+@media (max-width: 767px) { .app-content { padding-top: 48px; } }
+body[data-fullscreen] .mobile-topbar { display: none !important; }
+@media (max-width: 767px) { body[data-fullscreen] .app-content { padding-top: 0; } }

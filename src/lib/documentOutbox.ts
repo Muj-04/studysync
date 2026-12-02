@@ -155,10 +155,19 @@ export function retryDocumentWrites(ownerId: string, execute: (entry: DocumentWr
     const candidates = listDocumentWrites(ownerId).sort((a, b) =>
       (storageGet<number>(`${entryKey(a)}:attempt`) ?? 0) - (storageGet<number>(`${entryKey(b)}:attempt`) ?? 0));
     let attempts = 0;
-    for (const entry of candidates) {
+    for (const candidate of candidates) {
+      let entry = candidate;
       const scope = scopeKey(entry);
       if (seen.has(scope)) continue;
       seen.add(scope);
+      // A write blocked only for lack of a baseline can go once this tab has
+      // read the scope's revision from the server (its rows replace the scope).
+      if (entry.status === 'blocked' && entry.expectedRevision === null && observedRevisions.has(scope)
+        && !storageGet(cancelledKey(ownerId, entry.documentId))) {
+        entry = { ...entry, status: 'pending', expectedRevision: observedRevisions.get(scope) ?? 0 };
+        delete entry.error;
+        persist(entryKey(entry), entry);
+      }
       if (entry.status !== 'pending') continue;
       if (nextDocumentWrite(entry)?.writeId !== entry.writeId) continue;
       if (await currentOwner() !== ownerId) return;

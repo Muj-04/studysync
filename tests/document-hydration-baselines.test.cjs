@@ -78,3 +78,16 @@ test('queued text seeds are not certified until their React render commits',()=>
  assert.equal(f.outbox.listDocumentWrites('A')[0].expectedRevision,null);
  h.unmount();
 });
+
+test('retry promotes a baseline-blocked write once the scope revision is observed',async()=>{
+ const f=setup(); const scope={...f.scope,collection:'bookmarks',pageKey:''};
+ f.outbox.stageDocumentWrite(scope,[{id:'mark'}]);
+ const outbox=loadSource('src/lib/documentOutbox.ts',f.mocks,new Map());
+ const seen=[]; const execute=async (entry)=>{ seen.push(entry.expectedRevision); return 8; };
+ await outbox.retryDocumentWrites('A',execute,async()=>'A');
+ assert.deepEqual(seen,[],'nothing is sent without a known revision');
+ outbox.observeDocumentCollection(scope,7);
+ await outbox.retryDocumentWrites('A',execute,async()=>'A');
+ assert.deepEqual(seen,[7]);
+ assert.equal(outbox.listDocumentWrites('A').length,0,'the write was acknowledged and cleared');
+});

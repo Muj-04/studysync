@@ -8,6 +8,8 @@ import {
 import { callAI, callAIChat } from '@/lib/gemini';
 import { parseFlashcards, type ParsedFlashcard } from '@/lib/parseFlashcards';
 import { createFlashcardDeck } from '@/lib/supabase/flashcards';
+import { useLanguage } from '@/contexts/LanguageContext';
+import type { TranslationKey } from '@/lib/i18n';
 
 /**
  * Right-panel AI Assistant tab. Lifted out of DocumentToolsPanel so the
@@ -40,6 +42,7 @@ async function extractPageText(url: string, pageNum: number): Promise<string> {
 
 const LANGS = ['Arabic', 'English', 'French', 'Spanish'] as const;
 type Lang = typeof LANGS[number];
+const LANG_KEY: Record<Lang, TranslationKey> = { Arabic: 'lang_ar', English: 'lang_en', French: 'lang_fr', Spanish: 'lang_es' };
 
 const LANG_CODE: Record<Lang, string> = {
   Arabic: 'AR', English: 'EN', French: 'FR', Spanish: 'ES',
@@ -50,14 +53,14 @@ type DeckSave = { state: 'saving' | 'saved' | 'error'; message?: string };
 
 const QUICK_ACTIONS: Array<{
   id: 'summary' | 'explain' | 'flashcards' | 'quiz';
-  label: string;
+  labelKey: TranslationKey;
   icon: React.ElementType;
   prompt: string;
 }> = [
-  { id: 'summary',    label: 'Summarize this page',  icon: FileText,   prompt: 'Summarize this page' },
-  { id: 'explain',    label: 'Explain this concept', icon: HelpCircle, prompt: 'Explain this concept' },
-  { id: 'flashcards', label: 'Create flashcards',    icon: Layers,     prompt: 'Create flashcards' },
-  { id: 'quiz',       label: 'Quiz me on this',      icon: Brain,      prompt: 'Quiz me on this' },
+  { id: 'summary',    labelKey: 'ai_qa_summary',    icon: FileText,   prompt: 'Summarize this page' },
+  { id: 'explain',    labelKey: 'ai_qa_explain',    icon: HelpCircle, prompt: 'Explain this concept' },
+  { id: 'flashcards', labelKey: 'ai_qa_flashcards', icon: Layers,     prompt: 'Create flashcards' },
+  { id: 'quiz',       labelKey: 'ai_qa_quiz',       icon: Brain,      prompt: 'Quiz me on this' },
 ];
 
 interface Props {
@@ -73,6 +76,7 @@ interface Props {
 export default function AIAssistantTabContent({
   hasDocument, isBlankPage, documentUrl, currentPdfPage, selectedText = '', documentId, documentName,
 }: Props) {
+  const { t } = useLanguage();
   // ── Chat state ─────────────────────────────────────────────────────────────
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput,    setChatInput]    = useState('');
@@ -153,7 +157,7 @@ export default function AIAssistantTabContent({
       else /* action === 'quiz' */      response = await callAIChat(pageText, 'Quiz me on this content with 3 short questions.');
       const cards = action === 'flashcards' ? parseFlashcards(response) : null;
       setChatMessages((prev) => [...prev, cards
-        ? { role: 'ai', content: `${cards.length} flashcards from this page:`, cards }
+        ? { role: 'ai', content: t('ai_cards_ready').replace('{n}', String(cards.length)), cards }
         : { role: 'ai', content: response.trim() }]);
     } catch (e) {
       setChatMessages((prev) => [...prev, {
@@ -163,7 +167,7 @@ export default function AIAssistantTabContent({
     } finally {
       setChatLoading(false);
     }
-  }, [hasDocument, chatLoading, documentUrl, currentPdfPage, isBlankPage, selectedText]);
+  }, [hasDocument, chatLoading, documentUrl, currentPdfPage, isBlankPage, selectedText, t]);
 
   // ── Translate state ────────────────────────────────────────────────────────
   const [translateLang,   setTranslateLang]   = useState<Lang>('English');
@@ -204,7 +208,7 @@ export default function AIAssistantTabContent({
           textTransform: 'uppercase', color: 'var(--accent)',
           margin: '0 0 10px',
         }}>
-          AI Assistant
+          {t('ai_title')}
         </p>
 
         {showWelcome && (
@@ -212,13 +216,13 @@ export default function AIAssistantTabContent({
             fontSize: 14, fontWeight: 600, color: 'var(--text-1)',
             lineHeight: 1.45, margin: '0 0 14px',
           }}>
-            Ask me anything about this page!
+            {t('ai_welcome')}
           </p>
         )}
 
         {/* Quick actions (always visible — match reference) */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
-          {QUICK_ACTIONS.map(({ id, label, icon: Icon }) => (
+          {QUICK_ACTIONS.map(({ id, labelKey, icon: Icon }) => { const label = t(labelKey); return (
             <button
               key={id}
               onClick={() => handleQuickAction(id, label)}
@@ -234,7 +238,7 @@ export default function AIAssistantTabContent({
                 fontSize: 13, fontWeight: 500, fontFamily: 'inherit',
                 cursor: hasDocument && !chatLoading ? 'pointer' : 'not-allowed',
                 opacity: hasDocument && !chatLoading ? 1 : 0.5,
-                textAlign: 'left',
+                textAlign: 'start',
                 transition: 'background 0.12s, border-color 0.12s',
               }}
               onMouseOver={(e) => {
@@ -259,7 +263,7 @@ export default function AIAssistantTabContent({
               <span style={{ flex: 1 }}>{label}</span>
               <ChevronRight size={14} style={{ color: 'var(--text-3)', flexShrink: 0 }} />
             </button>
-          ))}
+          ); })}
         </div>
 
         {/* Chat conversation (visible once user has sent / received messages, or while loading) */}
@@ -313,11 +317,11 @@ export default function AIAssistantTabContent({
                         }}
                       >
                         <Layers size={13} aria-hidden="true" />
-                        {deckSaves[i]?.state === 'saving' ? 'Saving…' : deckSaves[i]?.state === 'saved' ? 'Saved to Flashcards' : 'Save as deck'}
+                        {deckSaves[i]?.state === 'saving' ? t('ai_saving') : deckSaves[i]?.state === 'saved' ? t('ai_saved_deck') : t('ai_save_deck')}
                       </button>
                       {deckSaves[i]?.state === 'error' && (
                         <p role="alert" style={{ fontSize: 11, margin: 0, color: 'var(--danger, #ef4444)' }}>
-                          Could not save the deck: {deckSaves[i]?.message}
+                          {t('ai_save_failed')} {deckSaves[i]?.message}
                         </p>
                       )}
                     </div>
@@ -331,7 +335,7 @@ export default function AIAssistantTabContent({
                 alignItems: 'center', gap: 6, padding: '4px 0',
               }}>
                 <Loader2 size={11} className="spinner" style={{ color: 'var(--text-3)' }} />
-                <span style={{ fontSize: 11, color: 'var(--text-3)' }}>Thinking…</span>
+                <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{t('ai_thinking')}</span>
               </div>
             )}
           </div>
@@ -361,7 +365,7 @@ export default function AIAssistantTabContent({
                 handleChatSend();
               }
             }}
-            placeholder={hasDocument ? 'Ask about this page… (Enter to send)' : 'Open a PDF to start chatting'}
+            placeholder={hasDocument ? t('ai_ask_placeholder') : t('ai_open_pdf')}
             disabled={!hasDocument}
             style={{
               flex: 1, background: 'transparent', border: 'none', outline: 'none',
@@ -402,7 +406,7 @@ export default function AIAssistantTabContent({
           margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 6,
         }}>
           <Languages size={12} />
-          Translate
+          {t('ai_translate')}
         </p>
 
         <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
@@ -443,8 +447,8 @@ export default function AIAssistantTabContent({
           onMouseOut={(e)  => { if (canTranslate) e.currentTarget.style.background = 'var(--accent)'; }}
         >
           {translateState === 'loading'
-            ? <><Loader2 size={12} className="spinner" /> Translating…</>
-            : `Translate to ${translateLang}`}
+            ? <><Loader2 size={12} className="spinner" /> {t('ai_translating')}</>
+            : t('ai_translate_to').replace('{lang}', t(LANG_KEY[translateLang]))}
         </button>
 
         {translateState === 'done' && translateResult && (
@@ -466,7 +470,7 @@ export default function AIAssistantTabContent({
         )}
         {!selectedText.trim() && translateState === 'idle' && (
           <p style={{ fontSize: 11, color: 'var(--text-3)', lineHeight: 1.4, marginTop: 6 }}>
-            Select text on the PDF page to translate.
+            {t('ai_translate_hint')}
           </p>
         )}
       </div>
