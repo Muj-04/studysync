@@ -4,7 +4,6 @@ import Image from 'next/image';
 import Link from 'next/link';
 import {
   AtSign,
-  BookOpen,
   Eye,
   EyeOff,
   LockKeyhole,
@@ -21,6 +20,7 @@ import {
   validateProfileHandle,
 } from '@/lib/profileHandle';
 import styles from './RegisterPage.module.css';
+import BrandMark from '@/components/BrandMark';
 
 const OAUTH_REDIRECT = 'https://pdf-study-workspace.vercel.app/auth/callback';
 
@@ -203,7 +203,7 @@ export default function RegisterPage() {
     <main className={styles.page}>
       <section className={styles.storyPanel} aria-label="Why students choose StudySync">
         <Link href="/" className={styles.brand} aria-label="StudySync home">
-          <span><BookOpen size={18} strokeWidth={2.4} /></span>
+          <BrandMark size={32} />
           StudySync
         </Link>
 
@@ -234,7 +234,7 @@ export default function RegisterPage() {
         <div className={styles.formGlow} />
         <div className={styles.card}>
           <Link href="/" className={styles.mobileBrand} aria-label="StudySync home">
-            <span><BookOpen size={17} /></span>StudySync
+            <BrandMark size={32} />StudySync
           </Link>
           <h2>Create your account</h2>
           <p className={styles.subtitle}>Let&apos;s get your study space ready.</p>

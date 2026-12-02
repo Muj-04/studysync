@@ -14,6 +14,7 @@ import {
   ensureReferralCode, recoverPendingReferral,
 } from '@/lib/supabase/db';
 import { clearLocalUserData } from '@/lib/clearLocalUserData';
+import BrandMark from '@/components/BrandMark';
 
 function GoogleIcon() {
   return (
@@ -31,7 +32,7 @@ function LoginWorkspacePreview() {
     <div className="workspace-preview" aria-label="StudySync workspace preview">
       <div className="workspace-preview-body">
         <aside>
-          <b><BookOpen size={11} /> StudySync</b>
+          <b><BrandMark size={13} /> StudySync</b>
           <span className="active"><BookOpen size={11} /> Home</span>
           <span><FileText size={11} /> Notes</span>
           <span><Layers size={11} /> Flashcards</span>
@@ -185,7 +186,7 @@ export default function LoginPage() {
   return (
     <main className="login-shell">
       <section className="login-story">
-        <Link href="/" className="login-brand"><span><BookOpen size={19} strokeWidth={2.4} /></span>StudySync</Link>
+        <Link href="/" className="login-brand"><BrandMark size={32} />StudySync</Link>
         <div className="story-copy">
           <h1>Your notes,<br />flashcards,<br />and study groups<br /><span>in one place.</span></h1>
           <p>Organize your academic life, understand difficult material, and prepare for exams with StudySync.</p>
@@ -213,7 +214,7 @@ export default function LoginPage() {
 
       <section className="login-form-side">
         <div className="login-card">
-          <div className="mobile-brand"><span><BookOpen size={17} /></span>StudySync</div>
+          <div className="mobile-brand"><BrandMark size={32} />StudySync</div>
           <h2>Welcome back</h2>
           <p className="login-subtitle">Enter your details to access your workspace.</p>
 

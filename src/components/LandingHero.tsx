@@ -2,7 +2,6 @@ import Image from 'next/image';
 import Link from 'next/link';
 import {
   ArrowRight,
-  BookOpen,
   Bot,
   Check,
   Clock3,
@@ -15,6 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import styles from './LandingHero.module.css';
+import BrandMark from '@/components/BrandMark';
 
 const PDF_LINES = [88, 96, 78, 92, 84, 64, 91, 76, 94, 69];
 
@@ -30,7 +30,7 @@ function ProductPreview() {
         </div>
 
         <div className={styles.workspaceTopbar}>
-          <div className={styles.workspaceBrand}><BookOpen size={13} /> StudySync</div>
+          <div className={styles.workspaceBrand}><BrandMark size={14} /> StudySync</div>
           <div className={styles.workspaceTab}><FileText size={11} /> Neuroscience.pdf</div>
           <div className={styles.activityMini}><Clock3 size={11} /> Studied 28 min today</div>
         </div>
@@ -158,7 +158,7 @@ export default function LandingHero() {
       <aside className={styles.authSide} aria-label="StudySync account access">
         <div className={styles.authGlow} />
         <div className={styles.authCard}>
-          <div className={styles.cardLogo}><BookOpen size={20} /></div>
+          <BrandMark size={46} className={styles.cardLogo} style={{ background: 'none', borderRadius: 13 }} />
           <div className={styles.cardPill}>Your study space is ready</div>
           <h2>Study smarter from your next session.</h2>
           <p>Create your free workspace and add your first PDF when you&apos;re ready.</p>

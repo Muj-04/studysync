@@ -2,11 +2,12 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
-  BookOpen, PenTool, Mic, Users, Sparkles,
+  PenTool, Mic, Users, Sparkles,
   Check,
 } from 'lucide-react';
 import LandingHero from '@/components/LandingHero';
 import { createClient } from '@/lib/supabase/client';
+import BrandMark from '@/components/BrandMark';
 
 // ── Auth redirect ─────────────────────────────────────────────────────────────
 
@@ -87,14 +88,7 @@ function NavBar() {
     }}>
       {/* Logo */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <div style={{
-          width: 32, height: 32, borderRadius: 8, flexShrink: 0,
-          background: 'linear-gradient(135deg, #7c3aed, #6d28d9)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          boxShadow: '0 0 16px rgba(124,58,237,0.45)',
-        }}>
-          <BookOpen size={16} style={{ color: '#fff' }} />
-        </div>
+        <BrandMark size={32} style={{ boxShadow: '0 0 16px rgba(124,58,237,0.45)' }} />
         <span style={{ fontSize: 16, fontWeight: 700, color: '#fff', letterSpacing: '-0.02em' }}>
           StudySync
         </span>
@@ -432,14 +426,7 @@ export default function LandingPage() {
           {/* Brand */}
           <div style={{ flex: '1 1 220px', minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-              <div style={{
-                width: 30, height: 30, borderRadius: 8,
-                background: 'linear-gradient(135deg, #7c3aed, #6d28d9)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                boxShadow: '0 0 12px rgba(124,58,237,0.4)',
-              }}>
-                <BookOpen size={14} style={{ color: '#fff' }} />
-              </div>
+              <BrandMark size={30} style={{ boxShadow: '0 0 12px rgba(124,58,237,0.4)' }} />
               <span style={{ fontSize: 15, fontWeight: 700, color: '#fff', letterSpacing: '-0.02em' }}>StudySync</span>
             </div>
             <p style={{ fontSize: 13.5, color: 'rgba(255,255,255,0.4)', lineHeight: 1.65, margin: 0, maxWidth: 240 }}>
