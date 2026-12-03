@@ -1,4 +1,4 @@
-import { writeCache } from '@/lib/storagePressure';
+import { storageSetWithRelief, writeCache } from '@/lib/storagePressure';
 import { retainDocumentSnapshot, releaseDocumentSnapshot } from '@/lib/documentRecovery';
 import { markDocumentCollectionEdited } from '@/lib/documentOutbox';
 import { useClientReady } from './useClientReady';
@@ -25,7 +25,7 @@ export function usePDFDrawings(expectedOwner?: string | null) {
       editedKeys.current.add(key);
       return { key, version };
     });
-    storageSet(pendingStorageKey, [...pendingKeys.current]);
+    storageSetWithRelief(pendingStorageKey, [...pendingKeys.current]);
     return () => {
       // A previous workspace must not acknowledge edits from a later mount/account.
       if (!mounted.current || (expectedOwner !== undefined && userIdRef.current !== ownerAtEdit) || storageGet(pendingStorageKey) === null) return;

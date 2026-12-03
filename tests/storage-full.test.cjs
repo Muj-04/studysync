@@ -83,3 +83,49 @@ test('drawing on a full device still uploads the drawing, without a popup', asyn
   assert.equal(recovery.hasMemoryOnlyRecovery('A'), false, 'the safety copy was released after the upload');
   harness.unmount();
 });
+
+function fullDeviceHook(path, exportName, s, db) {
+  const harness = createHookHarness();
+  const mocks = {
+    react: harness.react,
+    '@/lib/storage': { KEYS: loadSource('src/lib/storage.ts').KEYS, ...s },
+    '@/lib/supabase/client': { createClient: () => ({ auth: { getUser: async () => ({ data: { user: { id: 'A' } } }) } }) },
+    '@/lib/supabase/db': db,
+  };
+  const hook = loadSource(path, mocks)[exportName];
+  const render = () => harness.render(() => hook('A'));
+  render();
+  return { render, harness };
+}
+
+test('an image edited on a full device stays in the device cache until it is uploaded', async (t) => {
+  // The cache is already full of a page that is safely in the cloud.
+  const s = quotaStorage(4000);
+  s.storageSet('studysync_page_images', { other: { 1: [{ id: 'synced', src: 'x'.repeat(3000) }] } });
+  let releaseUpload; const uploading = new Promise(resolve => { releaseUpload = resolve; });
+  const { render, harness } = fullDeviceHook('src/hooks/usePDFPageImages.ts', 'usePDFPageImages', s,
+    { savePageImages: () => uploading, fetchAllPageImages: async () => ({}) });
+  t.after(() => harness.unmount());
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+
+  render().setPageImages('doc', 2, [{ id: 'new', src: 'y'.repeat(600) }]);
+  render();
+  // Listed as waiting, and kept in the cache: only the synced page made room.
+  assert.deepEqual(s.storageGet('studysync_page_images_pending'), ['doc:2']);
+  assert.deepEqual(s.storageGet('studysync_page_images'), { doc: { 2: [{ id: 'new', src: 'y'.repeat(600) }] } });
+  releaseUpload();
+});
+
+test('a blank page edited on a full device stays in the device cache until it is uploaded', async (t) => {
+  const s = quotaStorage(4000);
+  s.storageSet('studysync_blankpages', [{ id: 'old', documentId: 'synced-doc', insertAfterPage: 0, createdAt: 1, canvasData: 'x'.repeat(3500) }]);
+  const { render, harness } = fullDeviceHook('src/hooks/useBlankPages.ts', 'useBlankPages', s,
+    { saveBlankPages: () => new Promise(() => {}), fetchAllBlankPages: async () => [] });
+  t.after(() => harness.unmount());
+
+  const page = render().insertBlankPage('doc', 1);
+  render();
+  assert.deepEqual(s.storageGet('studysync_blankpages_pending'), ['doc']);
+  const cached = s.storageGet('studysync_blankpages');
+  assert.deepEqual(cached.map(p => p.id), [page.id], 'the new page is kept; the synced one made room');
+});
