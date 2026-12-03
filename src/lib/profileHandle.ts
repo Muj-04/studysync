@@ -10,7 +10,7 @@ export function normalizeProfileHandle(value: string): string {
 export function validateProfileHandle(value: string): string | null {
   const handle = normalizeProfileHandle(value);
   if (handle.length < PROFILE_HANDLE_MIN_LENGTH || handle.length > PROFILE_HANDLE_MAX_LENGTH) {
-    return `Handle must be ${PROFILE_HANDLE_MIN_LENGTH}-${PROFILE_HANDLE_MAX_LENGTH} characters.`;
+    return `Username must be ${PROFILE_HANDLE_MIN_LENGTH}-${PROFILE_HANDLE_MAX_LENGTH} characters.`;
   }
   if (!PROFILE_HANDLE_PATTERN.test(handle)) {
     return 'Use only lowercase letters, numbers, and underscores.';

@@ -87,7 +87,7 @@ export async function upsertProfile(profile: { username?: string; handle?: strin
     .from('profiles')
     .upsert({ id: uid, handle, ...update }, { onConflict: 'id' });
   if (error) {
-    if (error.code === '23505') throw new Error('This handle is already taken.');
+    if (error.code === '23505') throw new Error('This username is already taken.');
     throw new Error(error.message);
   }
 }
