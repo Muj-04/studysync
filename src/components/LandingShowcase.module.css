@@ -1,0 +1,129 @@
+.section {
+  position: relative;
+  z-index: 1;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: clamp(56px, 7vw, 96px) clamp(20px, 5vw, 64px) clamp(24px, 4vw, 48px);
+  text-align: center;
+}
+
+.head { max-width: 680px; margin: 0 auto 32px; }
+.eyebrow {
+  display: inline-block;
+  font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  color: #a78bfa; margin-bottom: 14px;
+}
+.head h2 { font-size: clamp(1.8rem, 4vw, 3rem); font-weight: 800; letter-spacing: -.03em; margin: 0 0 14px; color: #fff; }
+.head p { margin: 0; color: rgba(255,255,255,.6); font-size: 16px; line-height: 1.6; }
+
+.demoFrame {
+  position: relative;
+  max-width: 1040px;
+  margin: 0 auto;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid rgba(196,181,253,.18);
+  box-shadow: 0 40px 100px rgba(0,0,0,.55), 0 0 80px rgba(124,58,237,.18);
+  background: #0b0912;
+  aspect-ratio: 16 / 9;
+}
+.demoVideo { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+.tourButton {
+  display: inline-flex; align-items: center; gap: 10px;
+  margin: 22px auto 0;
+  padding: 10px 18px 10px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(196,181,253,.28);
+  background: rgba(124,58,237,.12);
+  color: #fff; font: inherit; font-size: 14px; font-weight: 600;
+  cursor: pointer;
+  transition: background .2s, transform .2s;
+}
+.tourButton:hover { background: rgba(124,58,237,.24); transform: translateY(-1px); }
+.tourButton small { color: rgba(255,255,255,.55); font-weight: 500; font-size: 12.5px; }
+.playIcon {
+  width: 28px; height: 28px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #7c3aed; color: #fff; padding-left: 2px;
+}
+
+.showcase { margin-top: clamp(56px, 7vw, 88px); }
+.tabs {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+  margin-bottom: 28px;
+}
+.tab, .tabActive {
+  position: relative; overflow: hidden;
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 16px; border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.1);
+  background: rgba(255,255,255,.03);
+  color: rgba(255,255,255,.65);
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+  transition: color .2s, background .2s, border-color .2s;
+}
+.tab:hover { color: #fff; border-color: rgba(255,255,255,.2); }
+.tabActive { color: #fff; background: rgba(124,58,237,.18); border-color: rgba(167,139,250,.5); }
+.progress {
+  position: absolute; left: 0; bottom: 0; height: 2px; width: 100%;
+  background: #a78bfa; transform-origin: left; animation: fill 6s linear forwards;
+}
+@keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+.panel {
+  display: grid; grid-template-columns: 280px 1fr; gap: 32px; align-items: center;
+  text-align: left;
+}
+.panelText h3 { margin: 0 0 10px; font-size: 22px; font-weight: 750; letter-spacing: -.02em; color: #fff; }
+.panelText p { margin: 0; color: rgba(255,255,255,.6); font-size: 15px; line-height: 1.65; }
+
+.browser {
+  border-radius: 14px; overflow: hidden;
+  border: 1px solid rgba(255,255,255,.1);
+  background: #101116;
+  box-shadow: 0 30px 80px rgba(0,0,0,.5);
+}
+.browserBar { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: #15131f; border-bottom: 1px solid rgba(255,255,255,.06); }
+.browserBar i { width: 10px; height: 10px; border-radius: 50%; background: #3a3646; }
+.browserBar i:nth-child(1) { background: #ff5f57; }
+.browserBar i:nth-child(2) { background: #febc2e; }
+.browserBar i:nth-child(3) { background: #28c840; }
+.shotStack { position: relative; aspect-ratio: 16 / 9; }
+.shot, .shotVisible {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; transition: opacity .5s ease;
+}
+.shot { opacity: 0; }
+.shotVisible { opacity: 1; }
+
+.modal {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(5,4,10,.82); backdrop-filter: blur(6px);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.modalBody { position: relative; height: min(88vh, 860px); aspect-ratio: 9 / 16; max-width: 100%; }
+.tourVideo { width: 100%; height: 100%; border-radius: 18px; background: #000; object-fit: contain; }
+.tourCta {
+  position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+  padding: 12px 22px; border-radius: 999px;
+  background: #7c3aed; color: #fff; font-size: 15px; font-weight: 700; text-decoration: none;
+  box-shadow: 0 12px 40px rgba(124,58,237,.55);
+}
+.tourCta:hover { background: #6d28d9; }
+.close {
+  position: absolute; top: -14px; right: -14px; z-index: 1;
+  width: 36px; height: 36px; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.2); background: #1a1726; color: #fff; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+
+@media (max-width: 900px) {
+  .panel { grid-template-columns: 1fr; gap: 18px; text-align: center; }
+  .demoFrame { border-radius: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shot, .shotVisible, .tourButton { transition: none; }
+  .progress { animation: none; }
+}

@@ -6,6 +6,7 @@ import {
   Check,
 } from 'lucide-react';
 import LandingHero from '@/components/LandingHero';
+import LandingShowcase from '@/components/LandingShowcase';
 import { createClient } from '@/lib/supabase/client';
 import BrandMark from '@/components/BrandMark';
 import Wordmark from '@/components/Wordmark';
@@ -97,6 +98,14 @@ function NavBar() {
 
       {/* Nav links (hidden on small screens) */}
       <nav style={{ display: 'flex', alignItems: 'center', gap: 32 }} className="nav-links-desktop">
+        <button
+          onClick={() => scrollTo('demo')}
+          style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.6)', fontSize: 14, cursor: 'pointer', fontFamily: 'inherit', padding: 0, transition: 'color 0.15s' }}
+          onMouseOver={(e) => { e.currentTarget.style.color = '#fff'; }}
+          onMouseOut={(e) => { e.currentTarget.style.color = 'rgba(255,255,255,0.6)'; }}
+        >
+          Demo
+        </button>
         <button
           onClick={() => scrollTo('features')}
           style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.6)', fontSize: 14, cursor: 'pointer', fontFamily: 'inherit', padding: 0, transition: 'color 0.15s' }}
@@ -322,6 +331,9 @@ export default function LandingPage() {
 
       {/* HERO */}
       <LandingHero />
+
+      {/* DEMO: real product video and screenshots */}
+      <LandingShowcase />
 
       {/* ══ FEATURES ══ */}
       <section id="features" style={{
