@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
-import { FileText, Sparkles, Layers3, Users, Library, Play, X } from 'lucide-react';
+import Link from 'next/link';
+import { FileText, Sparkles, Layers3, Users, Library, Play, X, ArrowRight } from 'lucide-react';
 import styles from './LandingShowcase.module.css';
 
 const SHOTS = [
@@ -19,6 +20,7 @@ export default function LandingShowcase() {
   const [active, setActive] = useState(0);
   const [pinned, setPinned] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [tourEnded, setTourEnded] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const demoRef = useRef<HTMLVideoElement>(null);
   const tourRef = useRef<HTMLVideoElement>(null);
@@ -85,7 +87,7 @@ export default function LandingShowcase() {
           />
         </div>
 
-        <button type="button" className={styles.tourButton} onClick={() => setTourOpen(true)}>
+        <button type="button" className={styles.tourButton} onClick={() => { setTourEnded(false); setTourOpen(true); }}>
           <span className={styles.playIcon}><Play size={14} fill="currentColor" /></span>
           Watch the 40-second tour <small>with sound</small>
         </button>
@@ -143,7 +145,13 @@ export default function LandingShowcase() {
         <div className={styles.modal} role="dialog" aria-modal="true" aria-label="StudySync tour video" onClick={() => setTourOpen(false)}>
           <div className={styles.modalBody} onClick={(e) => e.stopPropagation()}>
             <button type="button" className={styles.close} onClick={() => setTourOpen(false)} aria-label="Close video"><X size={18} /></button>
-            <video ref={tourRef} src="/landing/tour.mp4" poster="/landing/tour-poster.jpg" controls playsInline className={styles.tourVideo} />
+            <video
+              ref={tourRef} src="/landing/tour.mp4" poster="/landing/tour-poster.jpg" controls playsInline className={styles.tourVideo}
+              onEnded={() => setTourEnded(true)} onPlay={() => setTourEnded(false)}
+            />
+            {tourEnded && (
+              <Link href="/register" className={styles.tourCta}>Get Started Free <ArrowRight size={16} /></Link>
+            )}
           </div>
         </div>
       )}

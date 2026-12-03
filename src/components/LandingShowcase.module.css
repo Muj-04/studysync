@@ -104,6 +104,14 @@
 }
 .modalBody { position: relative; height: min(88vh, 860px); aspect-ratio: 9 / 16; max-width: 100%; }
 .tourVideo { width: 100%; height: 100%; border-radius: 18px; background: #000; object-fit: contain; }
+.tourCta {
+  position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+  padding: 12px 22px; border-radius: 999px;
+  background: #7c3aed; color: #fff; font-size: 15px; font-weight: 700; text-decoration: none;
+  box-shadow: 0 12px 40px rgba(124,58,237,.55);
+}
+.tourCta:hover { background: #6d28d9; }
 .close {
   position: absolute; top: -14px; right: -14px; z-index: 1;
   width: 36px; height: 36px; border-radius: 50%;
