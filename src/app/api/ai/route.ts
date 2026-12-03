@@ -8,33 +8,15 @@ import { PLAN_LIMITS, PLAN_LABELS, nextUpgradePlan, type Plan } from '@/lib/plan
 import { AI_UPGRADE_REQUIRED, planHasAI } from '@/lib/aiAccess';
 import { STUDY_SYSTEM_PROMPT } from '@/lib/aiPrompts';
 import type { AiReservation } from '@/lib/aiQuota';
+import { clientIp, rateLimitAllowed } from '@/lib/server/rateLimit';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
 
-// ── In-memory rate limiter (30 req/min per IP) ────────────────────────────────
-const WINDOW_MS  = 60_000;
-const MAX_REQ    = 30;
-const CLEANUP_AT = 500;
-
-interface RateBucket { count: number; windowStart: number }
-const buckets = new Map<string, RateBucket>();
-
-function ipAllowed(key: string): boolean {
-  const now = Date.now();
-  if (buckets.size > CLEANUP_AT) {
-    for (const [k, b] of buckets) { if (now - b.windowStart > WINDOW_MS) buckets.delete(k); }
-  }
-  const b = buckets.get(key);
-  if (!b || now - b.windowStart > WINDOW_MS) { buckets.set(key, { count: 1, windowStart: now }); return true; }
-  if (b.count >= MAX_REQ) return false;
-  b.count++;
-  return true;
-}
-
-function clientIp(req: NextRequest): string {
-  return req.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? req.headers.get('x-real-ip') ?? 'unknown';
-}
+// Rate limits shared across server instances (public.hit_rate_limit):
+// 30 requests a minute per IP before auth, 20 a minute per account after.
+const IP_LIMIT_PER_MIN = 30;
+const USER_LIMIT_PER_MIN = 20;
 
 function getAdmin() {
   return createClient(
@@ -54,13 +36,6 @@ async function handlePost(req: NextRequest) {
     return NextResponse.json({ error: 'ANTHROPIC_API_KEY is not configured on this server' }, { status: 503 });
   }
 
-  // IP rate limit
-  if (!ipAllowed(clientIp(req))) {
-    return NextResponse.json(
-      { error: 'Rate limit exceeded. Please wait a minute and try again.' },
-      { status: 429, headers: { 'Retry-After': '60' } },
-    );
-  }
 
   // Auth — require Bearer token to enforce per-user monthly limit
   const bearer = bearerToken(req);
@@ -69,10 +44,17 @@ async function handlePost(req: NextRequest) {
   }
 
   const admin = getAdmin();
+  const tooMany = () => NextResponse.json(
+    { error: 'Rate limit exceeded. Please wait a minute and try again.' },
+    { status: 429, headers: { 'Retry-After': '60' } },
+  );
+  if (!await rateLimitAllowed(admin, `ai:ip:${clientIp(req.headers)}`, IP_LIMIT_PER_MIN, 60)) return tooMany();
+
   const { data: { user }, error: authErr } = await admin.auth.getUser(bearer);
   if (authErr || !user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  if (!await rateLimitAllowed(admin, `ai:user:${user.id}`, USER_LIMIT_PER_MIN, 60)) return tooMany();
 
   // Per-plan daily and monthly AI limits are enforced by the database (reserve_ai_request_v3).
   const month = new Date().toISOString().slice(0, 7); // "YYYY-MM"

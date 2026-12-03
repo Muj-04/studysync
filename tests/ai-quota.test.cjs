@@ -98,10 +98,12 @@ test('AI route finalizes successful results and attempts refunds for provider fa
   let providerFails = false;
   let quotaReply = { reservation: 'reservation', limit: null, daily_limit: 40, monthly_limit: 300 };
   let profile = { plan: 'premium' };
+  const rateChecks = []; let rateAllowed = true;
   const admin = {
     auth: { getUser: async () => ({ data: { user: { id: 'user' } } }) },
     from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: profile }) }) }) }),
     rpc: async (name, args) => {
+      if (name === 'hit_rate_limit') { rateChecks.push(args.p_key); return { data: rateAllowed, error: null }; }
       operations.push(name);
       if (name === 'reserve_ai_request_v3') {
         assert.deepEqual(Object.keys(args).sort(), ['p_month', 'p_user_id'], 'limits come from the database, not the client');
@@ -122,6 +124,15 @@ test('AI route finalizes successful results and attempts refunds for provider fa
   try {
     assert.equal((await POST(request())).status,200);
     assert.deepEqual(operations,['reserve_ai_request_v3','complete_ai_request']);
+    assert.deepEqual(rateChecks, ['ai:ip:unknown', 'ai:user:user'], 'per-IP then per-account limits are checked in the database');
+    // Over the shared limit: 429 before any quota or provider call.
+    operations.length = 0; rateAllowed = false;
+    const sentBefore = sent.length;
+    const limited = await POST(request());
+    assert.equal(limited.status, 429);
+    assert.match(limited.body.error, /Rate limit exceeded/);
+    assert.deepEqual(operations, []); assert.equal(sent.length, sentBefore, 'no provider call');
+    rateAllowed = true; operations.length = 0;
     assert.match(sent[0].system, /study assistant/, 'every request carries the study-focused system prompt');
     assert.equal(sent[0].model, 'claude-haiku-5-5');
     assert.match(sent[0].system, /decline/);
@@ -160,4 +171,17 @@ test('AI route finalizes successful results and attempts refunds for provider fa
     if (oldKey === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = oldKey;
   }
+});
+
+test('rate limit falls back to a memory counter when the database check is unavailable', async () => {
+  const { rateLimitAllowed } = loadSource('src/lib/server/rateLimit.ts');
+  const broken = { rpc: async () => ({ data: null, error: { message: 'function does not exist' } }) };
+  const old = console.warn; console.warn = () => {};
+  try {
+    const results = [];
+    for (let i = 0; i < 4; i++) results.push(await rateLimitAllowed(broken, 'k', 3, 60));
+    assert.deepEqual(results, [true, true, true, false]);
+  } finally { console.warn = old; }
+  const db = { rpc: async (fn, args) => { assert.equal(fn, 'hit_rate_limit'); assert.deepEqual(args, { p_key: 'x', p_limit: 5, p_window_seconds: 60 }); return { data: false, error: null }; } };
+  assert.equal(await rateLimitAllowed(db, 'x', 5, 60), false, 'the database answer wins');
 });

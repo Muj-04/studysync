@@ -249,3 +249,19 @@ test('landing and pricing pages promise the Free plan the AI it really has', () 
   const i18n = fs.readFileSync('src/lib/i18n.ts', 'utf8');
   assert.match(i18n, new RegExp(`price_free_f4: 'AI \\(${n} requests/month\\)'`));
 });
+
+test('health check reports the database without leaking details', async () => {
+  const keys = ['NEXT_PUBLIC_SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'];
+  const prior = keys.map(k => process.env[k]); keys.forEach(k => { process.env[k] = 'test'; });
+  let failure = null;
+  const admin = { from: () => ({ select: () => ({ limit: async () => ({ error: failure }) }) }) };
+  try {
+    const { GET } = loadSource('src/app/api/health/route.ts', { ...mocks, '@supabase/supabase-js': { createClient: () => admin } });
+    let res = await GET();
+    assert.equal(res.status ?? 200, 200);
+    failure = { message: 'PRIVATE DATABASE DETAIL' };
+    res = await GET();
+    assert.equal(res.status, 503);
+    assert.ok(!JSON.stringify(res).includes('PRIVATE'));
+  } finally { keys.forEach((k, i) => { if (prior[i] === undefined) delete process.env[k]; else process.env[k] = prior[i]; }); }
+});
