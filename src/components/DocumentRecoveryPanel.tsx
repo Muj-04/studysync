@@ -2,8 +2,8 @@
 import { useEffect, useState, useRef, type CSSProperties } from 'react';
 import { AlertTriangle, ChevronDown, ChevronUp, X } from 'lucide-react';
 import type { VoiceNote } from '@/types';
-import { listDocumentWrites, subscribeDocumentOutbox, type DocumentWrite } from '@/lib/documentOutbox';
-import { discardDocumentRecovery, listLocalDocumentRecovery, recoveryDocumentIds, subscribeDocumentRecovery, type LocalDocumentRecovery } from '@/lib/documentRecovery';
+import { hasMemoryOnlyDocumentWrites, listDocumentWrites, subscribeDocumentOutbox, type DocumentWrite } from '@/lib/documentOutbox';
+import { discardDocumentRecovery, hasMemoryOnlyRecovery, listLocalDocumentRecovery, recoveryDocumentIds, subscribeDocumentRecovery, type LocalDocumentRecovery } from '@/lib/documentRecovery';
 import { createDocumentRecoveryCopy } from '@/lib/documentRecoveryCopy';
 import { getStoredPdf } from '@/lib/pdfStore';
 import { discardRecoveryAudio, readRecoveryAudio } from '@/lib/recoveryAudio';
@@ -13,8 +13,9 @@ import { useLanguage } from '@/contexts/LanguageContext';
 
 export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { ownerId: string | null; voiceNotes: VoiceNote[]; openCopy: (file: File, id: string) => Promise<unknown> }) {
   const { t } = useLanguage();
-  const [listing, setListing] = useState<{ ownerId: string | null; items: { id: string; local?: LocalDocumentRecovery; pending: DocumentWrite[] }[] }>({ ownerId: null, items: [] });
+  const [listing, setListing] = useState<{ ownerId: string | null; memoryOnly?: boolean; items: { id: string; local?: LocalDocumentRecovery; pending: DocumentWrite[] }[] }>({ ownerId: null, items: [] });
   const items = listing.ownerId === ownerId ? listing.items : [];
+  const memoryOnly = listing.ownerId === ownerId && listing.memoryOnly === true;
   const lifetime = useRef({ ownerId, active: false });
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
@@ -25,7 +26,7 @@ export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { owner
     if (!ownerId) return;
     let active = true;
     const token = { ownerId, active: true }; lifetime.current = token;
-    const refresh = () => { if (active) { try { setListing({ ownerId, items: recoveryDocumentIds(ownerId).map(id => ({ id, local: listLocalDocumentRecovery(ownerId).find(entry => entry.documentId === id), pending: listDocumentWrites(ownerId).filter(entry => entry.documentId === id) })) }); } catch (error) { setMessage(String(error)); } } };
+    const refresh = () => { if (active) { try { setListing({ ownerId, memoryOnly: hasMemoryOnlyDocumentWrites(ownerId) || hasMemoryOnlyRecovery(ownerId), items: recoveryDocumentIds(ownerId).map(id => ({ id, local: listLocalDocumentRecovery(ownerId).find(entry => entry.documentId === id), pending: listDocumentWrites(ownerId).filter(entry => entry.documentId === id) })) }); } catch (error) { setMessage(String(error)); } } };
     const retry = () => { void retryPendingDocumentWrites(ownerId).catch(error => { if (active) setMessage(String(error)); }); refresh(); };
     refresh(); retry();
     const unsubscribe = subscribeDocumentOutbox(refresh);
@@ -84,6 +85,7 @@ export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { owner
   });
 
   return <section aria-label="Unsaved changes" style={bar}>
+    {memoryOnly && <p role="status" style={{ margin: '0 0 8px', fontSize: 12.5, color: '#f59e0b' }}>{t('rec_storage_full')}</p>}
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
       <AlertTriangle size={15} aria-hidden="true" style={{ color: '#f59e0b', flexShrink: 0 }} />
       <span style={{ flex: '1 1 260px', minWidth: 0, color: 'var(--text-1)', fontWeight: 500 }}>

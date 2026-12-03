@@ -1,3 +1,4 @@
+import { storageSetWithRelief, writeCache } from '@/lib/storagePressure';
 import { retainDocumentSnapshot, releaseDocumentSnapshot } from '@/lib/documentRecovery';
 import { markDocumentCollectionEdited } from '@/lib/documentOutbox';
 import { useClientReady } from './useClientReady';
@@ -24,7 +25,7 @@ export function usePDFDrawings(expectedOwner?: string | null) {
       editedKeys.current.add(key);
       return { key, version };
     });
-    storageSet(pendingStorageKey, [...pendingKeys.current]);
+    storageSetWithRelief(pendingStorageKey, [...pendingKeys.current]);
     return () => {
       // A previous workspace must not acknowledge edits from a later mount/account.
       if (!mounted.current || (expectedOwner !== undefined && userIdRef.current !== ownerAtEdit) || storageGet(pendingStorageKey) === null) return;
@@ -81,7 +82,7 @@ export function usePDFDrawings(expectedOwner?: string | null) {
     const acknowledge = markPending([`${documentId}:${page}`]);
     setDrawings((prev) => {
       const next = { ...prev, [`${documentId}:${page}`]: data };
-      storageSet(KEYS.DRAWINGS, next);
+      writeCache(KEYS.DRAWINGS, next);
       return next;
     });
     if (userIdRef.current) {
@@ -111,7 +112,7 @@ export function usePDFDrawings(expectedOwner?: string | null) {
       const hasUpdates = Object.keys(incoming).some((k) => prev[k] !== incoming[k]);
       console.log('[StudySync] seedDrawings hasUpdates:', hasUpdates);
       if (!hasUpdates) return prev;
-      storageSet(KEYS.DRAWINGS, merged);
+      writeCache(KEYS.DRAWINGS, merged);
       return merged;
     });
   }, []);
@@ -129,7 +130,7 @@ export function usePDFDrawings(expectedOwner?: string | null) {
       for (const [k, v] of Object.entries(prev)) {
         if (!k.startsWith(prefix)) next[k] = v;
       }
-      storageSet(KEYS.DRAWINGS, next);
+      writeCache(KEYS.DRAWINGS, next);
       return next;
     });
     if (userIdRef.current) {

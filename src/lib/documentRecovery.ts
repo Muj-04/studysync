@@ -1,4 +1,5 @@
-import { KEYS, storageGet, storageSet, storageKeys, storageRemove } from '@/lib/storage';
+import { KEYS, storageGet, storageKeys, storageRemove } from '@/lib/storage';
+import { storageSetWithRelief } from '@/lib/storagePressure';
 import { listDocumentWrites, cancelDocumentWrites, discardDocumentWrites, markDocumentCollectionEdited } from '@/lib/documentOutbox';
 
 export interface LocalDocumentRecovery { ownerId: string; documentId: string; name: string; updatedAt: number; snapshots: Record<string, unknown>; alternatives: Snapshot[] }
@@ -6,6 +7,13 @@ interface Snapshot { ownerId: string; documentId: string; kind: string; value: u
 const prefix = 'studysync_document_recovery_';
 const tab = crypto.randomUUID();
 const memory = new Map<string, Snapshot>();
+// Snapshot keys that did not fit in localStorage: this tab's memory is their only copy.
+const memoryOnly = new Set<string>();
+/** True while some of this owner's safety copies exist only in this tab's memory. */
+export function hasMemoryOnlyRecovery(ownerId: string): boolean {
+  const p = recoveryKey(ownerId);
+  return [...memoryOnly].some(k => k.startsWith(p));
+}
 const listeners = new Set<() => void>();
 export const subscribeDocumentRecovery = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const recoveryKey = (owner: string) => `${prefix}${encodeURIComponent(owner)}:`;
@@ -42,12 +50,11 @@ export function retainDocumentSnapshot(ownerId: string | null, documentId: strin
   const key = `${recoveryKey(ownerId)}${encodeURIComponent(documentId)}:${encodeURIComponent(kind)}:${captureId}`;
   const snapshot = { ownerId, documentId, kind, value: JSON.parse(JSON.stringify(value)), name, updatedAt: Date.now() };
   memory.set(key, snapshot);
-  const saved = storageSet(key, snapshot);
+  // A safety copy that does not fit stays in memory. It must never stop the
+  // edit itself (or its upload): callers save to the cloud right after this.
+  if (storageSetWithRelief(key, snapshot)) memoryOnly.delete(key);
+  else memoryOnly.add(key);
   for (const listener of listeners) listener();
-  if (!saved) {
-    if (typeof alert === 'function') alert('Recovery storage is full. Keep this tab open and export your work.');
-    throw new Error('Recovery storage is full. Export your work before closing this tab.');
-  }
 }
 /** Key order-independent JSON, so a server row equals the local value it came from. */
 function stableJson(value: unknown): string {
@@ -61,6 +68,7 @@ function stableJson(value: unknown): string {
 }
 function dropSnapshot(key: string): void {
   memory.delete(key);
+  memoryOnly.delete(key);
   storageRemove(key);
 }
 /**
@@ -105,6 +113,12 @@ export function reconcileDocumentRecovery(ownerId: string | null | undefined, do
   return dropped;
 }
 export function preserveDocumentBeforeRemoval(ownerId: string, documentId: string, name: string): void {
+  // Removing the document leaves its recovery copies as the only record of
+  // unsaved work, so they must be on disk, not only in this tab's memory.
+  const docPrefix = `${recoveryKey(ownerId)}${encodeURIComponent(documentId)}:`;
+  if ([...memoryOnly].some(k => k.startsWith(docPrefix))) {
+    throw new Error('Recovery storage is full. Free up space or export your work before removing this document.');
+  }
   const retained = listLocalDocumentRecovery(ownerId).find(entry => entry.documentId === documentId)?.alternatives ?? [];
   const capture = (kind: string, value: unknown) => {
     // Missing caches after logout are not acknowledged user edits. Repeated
@@ -112,7 +126,13 @@ export function preserveDocumentBeforeRemoval(ownerId: string, documentId: strin
     if (value == null || (typeof value === 'object' && Object.keys(value).length === 0)) return;
     const serialized = JSON.stringify(value);
     if (retained.some(entry => entry.kind === kind && JSON.stringify(entry.value) === serialized)) return;
-    retainDocumentSnapshot(ownerId, documentId, kind, value, name, crypto.randomUUID());
+    const captureId = crypto.randomUUID();
+    retainDocumentSnapshot(ownerId, documentId, kind, value, name, captureId);
+    // Removal destroys the original, so this copy must survive a reload:
+    // refuse to go on if it only fits in memory.
+    if (memoryOnly.has(`${recoveryKey(ownerId)}${encodeURIComponent(documentId)}:${encodeURIComponent(kind)}:${captureId}`)) {
+      throw new Error('Recovery storage is full. Free up space or export your work before removing this document.');
+    }
   };
   const byPage = [KEYS.DRAWINGS, KEYS.TEXT_NOTES];
   for (const key of byPage) {
@@ -136,7 +156,7 @@ export function discardDocumentRecovery(ownerId: string, documentId: string): vo
   for (const k of storageKeys(docPrefix)) {
     if (!storageRemove(k)) throw new Error('Could not discard unsaved changes from this browser.');
   }
-  for (const k of [...memory.keys()]) if (k.startsWith(docPrefix)) memory.delete(k);
+  for (const k of [...memory.keys()]) if (k.startsWith(docPrefix)) { memory.delete(k); memoryOnly.delete(k); }
   discardDocumentWrites(ownerId, documentId);
   for (const listener of listeners) listener();
 }

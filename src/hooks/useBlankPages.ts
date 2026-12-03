@@ -1,4 +1,5 @@
 'use client';
+import { storageSetWithRelief, writeCache } from '@/lib/storagePressure';
 import { retainDocumentSnapshot, releaseDocumentSnapshot } from '@/lib/documentRecovery';
 import { markDocumentCollectionEdited } from '@/lib/documentOutbox';
 import { useState, useCallback, useEffect, useRef } from 'react';
@@ -46,16 +47,20 @@ export function useBlankPages(expectedOwner?: string | null) {
 
   const commit = useCallback((pages: BlankPage[], docId?: string) => {
     blankPagesRef.current = pages;
-    storageSet(KEYS.BLANK_PAGES, pages);
+    if (docId) {
+      // Mark the document as waiting to sync BEFORE caching: when storage is
+      // full the cache keeps only pending documents, so it must be listed.
+      pendingDocuments.current.add(docId);
+      editedDocuments.current.add(docId);
+      storageSetWithRelief(pendingKey, [...pendingDocuments.current]);
+    }
+    writeCache(KEYS.BLANK_PAGES, pages);
     setBlankPages(pages);
     if (docId) {
       const docPages = pages.filter(page => page.documentId === docId);
       retainDocumentSnapshot(expectedOwner ?? null, docId, 'blank_pages', docPages);
       const version = (versions.current.get(docId) ?? 0) + 1;
       versions.current.set(docId, version);
-      pendingDocuments.current.add(docId);
-      editedDocuments.current.add(docId);
-      storageSet(pendingKey, [...pendingDocuments.current]);
       void dbSaveBlankPages(docId, docPages, expectedOwner ?? undefined)
         .then(() => {
           releaseDocumentSnapshot(expectedOwner, docId, 'blank_pages', docPages);
