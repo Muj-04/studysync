@@ -181,7 +181,7 @@ export default function PricingPage() {
           <section className="pricing-grid">
             <PlanCard
               plan="free" label="Free" subtitle={t('price_free_sub')} price={0} yearly={yearly}
-              features={freeFeatures} unavailable={[3, 5, 6]} current={userPlan === 'free'} loading={false}
+              features={freeFeatures} unavailable={[5, 6]} current={userPlan === 'free'} loading={false}
               onChoose={() => { window.location.href = userPlan ? '/workspace' : '/register'; }}
             />
             <PlanCard

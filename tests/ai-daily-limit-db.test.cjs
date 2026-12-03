@@ -11,12 +11,28 @@ test.after(async () => { await db?.close(); });
 const MONTH = new Date().toISOString().slice(0, 7);
 const reserve = async (user) => (await db.query('SELECT public.reserve_ai_request_v3($1, $2) r', [user, MONTH])).rows[0].r;
 
-test('free plan: no AI at all, VIP on the free plan keeps AI', async () => {
+test('free plan: 3 requests, then no more; VIP on the free plan is not capped', async () => {
   const user = await makeUser(db, { plan: 'free' });
-  const r = await reserve(user);
-  assert.equal(r.reservation, null, 'AI is a paid feature');
+  for (let i = 0; i < 3; i++) assert.ok((await reserve(user)).reservation, `free request ${i + 1}`);
+  assert.equal((await reserve(user)).reservation, null, 'the fourth request is refused');
   const vip = await makeUser(db, { plan: 'free', vip: true });
   for (let i = 0; i < 60; i++) assert.ok((await reserve(vip)).reservation);
+});
+
+test('a client cannot give itself a paid plan, VIP or extra AI quota', async () => {
+  const user = await makeUser(db, { plan: 'free' });
+  // Update path (existing trigger) and the profile insert path (new trigger).
+  await rejects(asUser(db, user, (tx) => tx.query(`UPDATE public.profiles SET plan = 'pro' WHERE id = $1`, [user])));
+  await rejects(asUser(db, user, (tx) => tx.query(`UPDATE public.profiles SET is_vip = true WHERE id = $1`, [user])));
+  await db.query('DELETE FROM public.profiles WHERE id = $1', [user]);
+  await asUser(db, user, (tx) => tx.query(`INSERT INTO public.profiles (id, handle, plan, is_vip) VALUES ($1::uuid, $2, 'pro', true)`, [user, 'h' + user.replace(/-/g, '').slice(0, 20)]));
+  const { rows: [p] } = await db.query('SELECT plan, is_vip FROM public.profiles WHERE id = $1', [user]);
+  assert.deepEqual({ plan: p.plan, is_vip: p.is_vip }, { plan: 'free', is_vip: false });
+  // Usage counters and reservations are server-only.
+  await rejects(asUser(db, user, (tx) => tx.query(`INSERT INTO public.ai_usage (user_id, month, count) VALUES ($1, $2, -100)`, [user, MONTH])));
+  await rejects(asUser(db, user, (tx) => tx.query(`DELETE FROM public.ai_request_reservations WHERE user_id = $1`, [user])));
+  for (let i = 0; i < 3; i++) assert.ok((await reserve(user)).reservation);
+  assert.equal((await reserve(user)).reservation, null);
 });
 
 test('premium: 40 per day, then the daily cap answers', async () => {

@@ -165,7 +165,11 @@ async function handlePost(req: NextRequest) {
     const quota = await reserveAiRequest(admin, user.id, month);
     reservation = quota.reservation;
     if (!reservation) {
-      return NextResponse.json({ error: aiLimitMessage(plan, quota) }, { status: 429 });
+      // Free accounts that used their requests get the upgrade card.
+      const body = plan === 'free'
+        ? { error: `You've used your ${PLAN_LIMITS.free.aiRequestsPerMonth} free AI requests this month. Upgrade to Premium for ${PLAN_LIMITS.premium.aiRequestsPerMonth} a month.`, code: AI_UPGRADE_REQUIRED }
+        : { error: aiLimitMessage(plan, quota) };
+      return NextResponse.json(body, { status: 429 });
     }
 
     const message = await client.messages.create({

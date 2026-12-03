@@ -143,19 +143,19 @@ test('AI route finalizes successful results and attempts refunds for provider fa
     assert.equal(sent.length, 0, 'the provider is never called once a limit is hit');
     assert.deepEqual(operations, ['reserve_ai_request_v3', 'reserve_ai_request_v3']);
 
-    // Free plan: no AI. 403 with the upgrade code, no quota reserved, no provider call.
+    // Free plan: 3 requests a month. Within them it works like any plan.
     operations.length = 0; sent.length = 0;
-    quotaReply = { reservation: 'reservation', limit: null, daily_limit: 40, monthly_limit: 300 };
     profile = { plan: 'free', is_vip: false };
-    res = await POST(request());
-    assert.equal(res.status, 403);
-    assert.equal(res.body.code, 'AI_UPGRADE_REQUIRED');
-    assert.deepEqual(operations, []);
-    assert.equal(sent.length, 0);
-    // A VIP account on the free plan keeps AI.
-    profile = { plan: 'free', is_vip: true };
+    quotaReply = { reservation: 'reservation', limit: null, daily_limit: 3, monthly_limit: 3 };
     assert.equal((await POST(request())).status, 200);
-    assert.equal(sent.length, 1);
+    // Used up: 429 with the upgrade code, no provider call.
+    operations.length = 0; sent.length = 0;
+    quotaReply = { reservation: null, limit: 'monthly', daily_limit: 3, monthly_limit: 3 };
+    res = await POST(request());
+    assert.equal(res.status, 429);
+    assert.equal(res.body.code, 'AI_UPGRADE_REQUIRED');
+    assert.match(res.body.error, /3 free AI requests/);
+    assert.equal(sent.length, 0);
   } finally {
     if (oldKey === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = oldKey;
