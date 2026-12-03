@@ -37,7 +37,7 @@ test('all JSON body routes reject oversized requests without mutations', async (
   const old = process.env.ANTHROPIC_API_KEY; process.env.ANTHROPIC_API_KEY = 'test';
   const keys = ['LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET', 'LIVEKIT_URL'];
   const prior = keys.map(k => process.env[k]); keys.forEach(k => { process.env[k] = 'test'; });
-  const admin = { auth: { getUser: async () => ({ data: { user: { id: 'user' } } }) }, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { plan: 'free' } }) }) }) }) };
+  const admin = { auth: { getUser: async () => ({ data: { user: { id: 'user' } } }) }, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { plan: 'premium' } }) }) }) }) };
   const local = { ...mocks, '@supabase/supabase-js': { createClient: () => admin }, '@anthropic-ai/sdk': { default: class {} } };
   try {
     for (const route of ['ai', 'referral/process', 'stripe/checkout', 'livekit/token', 'room/leave']) {
@@ -110,7 +110,7 @@ test('AI rejects invalid input without charging quota and hides provider failure
   let profileError = null, reserveCount = 0, refunds = 0;
   const admin = {
     auth: { getUser: async () => ({ data: { user: { id: 'user' } } }) },
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { plan: 'free' }, error: profileError }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { plan: 'premium' }, error: profileError }) }) }) }),
     rpc: async name => { if (name === 'reserve_ai_request_v3') { reserveCount++; return { data: { reservation: 'reservation', limit: null }, error: null }; } if (name === 'refund_ai_request') refunds++; return { data: true, error: null }; },
   };
   const { POST } = loadSource('src/app/api/ai/route.ts', { ...mocks, '@supabase/supabase-js': { createClient: () => admin }, '@anthropic-ai/sdk': { default: class { messages = { create: async () => { throw Error('PRIVATE PROVIDER DETAIL'); } }; } } });
@@ -236,4 +236,16 @@ test('LiveKit denies new tokens for closed, expired or missing rooms even when m
     assert.equal((await call()).status, 200);
   }
   assert.equal(signed, 2);
+});
+
+test('landing and pricing pages promise the Free plan the AI it really has', () => {
+  const fs = require('node:fs');
+  const { PLAN_LIMITS } = loadSource('src/lib/planLimits.ts');
+  const n = PLAN_LIMITS.free.aiRequestsPerMonth;
+  const landing = fs.readFileSync('src/app/page.tsx', 'utf8');
+  const free = landing.match(/const FREE_FEATURES\s*=\s*\[([^\]]*)\]/)[1];
+  assert.match(free, new RegExp(`AI \\(${n} requests/month\\)`));
+  assert.doesNotMatch(landing, /Gemini/, 'the AI is not Gemini');
+  const i18n = fs.readFileSync('src/lib/i18n.ts', 'utf8');
+  assert.match(i18n, new RegExp(`price_free_f4: 'AI \\(${n} requests/month\\)'`));
 });

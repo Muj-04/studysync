@@ -16,8 +16,8 @@ export const PLAN_LIMITS = {
   free: {
     documents:          3,
     storageBytes:       30 * 1024 * 1024,               // 30 MB
-    aiRequestsPerMonth: 15,
-    aiRequestsPerDay:   5,
+    aiRequestsPerMonth: 3,                              // a taste of AI; Premium for more
+    aiRequestsPerDay:   3,
     canCreateRooms:     false,
     maxRoomMembers:     0,
   },
