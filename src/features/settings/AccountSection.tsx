@@ -111,7 +111,7 @@ export function AccountSection({
     setHandleErr('');
     try {
       const available = await isProfileHandleAvailable(nextHandle);
-      if (!available) throw new Error('This handle is already taken.');
+      if (!available) throw new Error('This username is already taken.');
       await upsertProfile({ handle: nextHandle });
       setHandle(nextHandle);
       onHandleChange?.(nextHandle);

@@ -141,12 +141,12 @@ export default function RegisterPage() {
       const { data: handleAvailable, error: availabilityError } = await supabase
         .rpc('is_handle_available', { p_handle: normalizedHandle });
       if (availabilityError) {
-          setError('Could not verify this handle. Please try again.');
+          setError('Could not check this username. Please try again.');
         return;
       }
       if (handleAvailable !== true) {
           setHandleStatus('taken');
-        setError('This handle is already taken.');
+        setError('This username is already taken.');
         return;
       }
       const { data, error: err } = await captcha.run(captchaToken => supabase.auth.signUp({
@@ -163,7 +163,7 @@ export default function RegisterPage() {
           .rpc('is_handle_available', { p_handle: normalizedHandle });
         if (stillAvailable === false) {
           setHandleStatus('taken');
-          setError('This handle was just taken. Please choose another.');
+          setError('This username was just taken. Please choose another.');
         } else {
           setError(err.message);
         }
@@ -265,8 +265,8 @@ export default function RegisterPage() {
                 <AtSign size={17} aria-hidden="true" />
                 <input
                   type="text"
-                  placeholder="Handle (for example: study_sam)"
-                  aria-label="Unique account handle"
+                  placeholder="Username (for example: study_sam)"
+                  aria-label="Username"
                   autoComplete="username"
                   autoCapitalize="none"
                   spellCheck={false}
@@ -293,10 +293,10 @@ export default function RegisterPage() {
                 }
               >
                 {handleStatus === 'checking' && 'Checking availability…'}
-                {handleStatus === 'available' && 'Handle is available'}
-                {handleStatus === 'taken' && 'This handle is already taken'}
+                {handleStatus === 'available' && 'Username is available'}
+                {handleStatus === 'taken' && 'This username is already taken'}
                 {handleStatus === 'error' && 'Could not check availability'}
-                {handleStatus === 'idle' && '3–24 lowercase letters, numbers, or underscores'}
+                {handleStatus === 'idle' && 'Friends use it to find you. Your email stays private. 3–24 lowercase letters, numbers or _'}
               </p>
             </div>
 
