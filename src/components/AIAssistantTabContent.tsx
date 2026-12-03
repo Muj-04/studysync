@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FileText, HelpCircle, Layers, Brain,
-  Send, Sparkles, Loader2, ChevronRight, Languages,
+  Send, Sparkles, Loader2, ChevronRight, Languages, Lock,
 } from 'lucide-react';
 import { callAI, callAIChat } from '@/lib/gemini';
+import { AIUpgradeRequiredError } from '@/lib/aiAccess';
+import { useAIAccess } from '@/hooks/useAIAccess';
 import { parseFlashcards, type ParsedFlashcard } from '@/lib/parseFlashcards';
 import { createFlashcardDeck } from '@/lib/supabase/flashcards';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -82,6 +84,11 @@ export default function AIAssistantTabContent({
   const [chatInput,    setChatInput]    = useState('');
   const [chatLoading,  setChatLoading]  = useState(false);
   const [deckSaves,    setDeckSaves]    = useState<Record<number, DeckSave>>({});
+  // AI is a paid feature: the plan check hides the tools up front, and a 403
+  // from the server (plan changed in another tab) shows the same card.
+  const access = useAIAccess();
+  const [lockedByServer, setLockedByServer] = useState(false);
+  const aiLocked = access === 'locked' || lockedByServer;
 
   // Bumped whenever the conversation is reset, so a save that finishes after the
   // page or document changed does not mark a message in the new conversation.
@@ -136,6 +143,7 @@ export default function AIAssistantTabContent({
       const response = await callAIChat(pageText, msg);
       setChatMessages((prev) => [...prev, { role: 'ai', content: response.trim() }]);
     } catch (e) {
+      if (e instanceof AIUpgradeRequiredError) { setLockedByServer(true); return; }
       setChatMessages((prev) => [...prev, {
         role: 'ai',
         content: `Sorry, I ran into an error: ${(e as Error).message.slice(0, 100)}`,
@@ -169,6 +177,7 @@ export default function AIAssistantTabContent({
         ? { role: 'ai', content: t('ai_cards_ready').replace('{n}', String(cards.length)), cards }
         : { role: 'ai', content: response.trim() }]);
     } catch (e) {
+      if (e instanceof AIUpgradeRequiredError) { setLockedByServer(true); return; }
       setChatMessages((prev) => [...prev, {
         role: 'ai',
         content: `Sorry, I ran into an error: ${(e as Error).message.slice(0, 100)}`,
@@ -196,6 +205,7 @@ export default function AIAssistantTabContent({
       setTranslateResult(result.trim());
       setTranslateState('done');
     } catch (e) {
+      if (e instanceof AIUpgradeRequiredError) { setLockedByServer(true); setTranslateState('idle'); return; }
       setTranslateState('error');
       setTranslateError((e as Error).message.slice(0, 120));
     }
@@ -203,6 +213,8 @@ export default function AIAssistantTabContent({
 
   // ── Render ─────────────────────────────────────────────────────────────────
   const showWelcome = chatMessages.length === 0 && !chatLoading;
+
+  if (aiLocked) return <AIUpgradeCard />;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
@@ -482,6 +494,48 @@ export default function AIAssistantTabContent({
             {t('ai_translate_hint')}
           </p>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Shown in place of the AI tools on plans without AI (the Free plan). */
+function AIUpgradeCard() {
+  const { t } = useLanguage();
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, padding: '14px 14px 8px' }}>
+      <p style={{
+        fontSize: 10.5, fontWeight: 700, letterSpacing: '0.08em',
+        textTransform: 'uppercase', color: 'var(--accent)', margin: '0 0 14px',
+      }}>
+        {t('ai_title')}
+      </p>
+      <div style={{
+        border: '1px solid var(--border)', borderRadius: 12, padding: 16,
+        background: 'var(--bg-2)', display: 'flex', flexDirection: 'column', gap: 10,
+      }}>
+        <span style={{
+          width: 34, height: 34, borderRadius: 10, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+          background: 'var(--accent-soft, rgba(99,102,241,.15))', color: 'var(--accent)',
+        }}>
+          <Lock size={17} />
+        </span>
+        <p style={{ margin: 0, fontSize: 14.5, fontWeight: 650, color: 'var(--text-1)' }}>{t('ai_locked_title')}</p>
+        <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.55, color: 'var(--text-2)' }}>{t('ai_locked_body')}</p>
+        <ul style={{ margin: '2px 0 4px', paddingInlineStart: 18, fontSize: 12.5, lineHeight: 1.7, color: 'var(--text-2)' }}>
+          <li>{t('ai_qa_summary')}</li>
+          <li>{t('ai_qa_explain')}</li>
+          <li>{t('ai_qa_flashcards')}</li>
+          <li>{t('ai_qa_quiz')}</li>
+          <li>{t('ai_translate')}</li>
+        </ul>
+        <a href="/pricing" style={{
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+          padding: '9px 14px', borderRadius: 9, background: 'var(--accent)', color: '#fff',
+          fontSize: 13, fontWeight: 600, textDecoration: 'none',
+        }}>
+          <Sparkles size={14} /> {t('ai_locked_cta')}
+        </a>
       </div>
     </div>
   );

@@ -156,11 +156,13 @@ export function DataSection() {
               max={Math.round(PLAN_LIMITS[limitStats.plan].storageBytes / (1024 * 1024))}
               label={t('set_data_voice_storage')}
             />
-            <UsageBar
-              used={limitStats.aiRequestsThisMonth}
-              max={PLAN_LIMITS[limitStats.plan].aiRequestsPerMonth}
-              label={t('set_data_ai_requests')}
-            />
+            {PLAN_LIMITS[limitStats.plan].aiRequestsPerMonth > 0 && (
+              <UsageBar
+                used={limitStats.aiRequestsThisMonth}
+                max={PLAN_LIMITS[limitStats.plan].aiRequestsPerMonth}
+                label={t('set_data_ai_requests')}
+              />
+            )}
             {limitStats.plan !== 'pro' && (
               <a href="/pricing" style={{ fontSize: 12, color: 'var(--accent)', textDecoration: 'none', display: 'inline-block', marginTop: 4 }}>
                 {t('set_data_upgrade_limits')}

@@ -375,7 +375,8 @@ function UsageWidget({ kind, collapsed }: { kind: 'ai' | 'study'; collapsed: boo
   if (kind === 'ai') {
     const value = data?.value ?? 0;
     const max   = data?.max   ?? 0;
-    const display = max === Infinity ? `${value}` : `${value}/${max}`;
+    // A plan without AI (max 0, Free) shows an upgrade hint instead of 0/0.
+    const display = max === Infinity ? `${value}` : max === 0 && data ? t('rail_ai_upgrade') : `${value}/${max}`;
     const ratio = max === Infinity || max === 0 ? 0 : Math.min(1, value / max);
     return (
       <Widget

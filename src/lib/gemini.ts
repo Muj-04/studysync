@@ -1,5 +1,6 @@
 import { AI_TEXT_LIMITS, AI_CHAT_MESSAGE_LIMIT } from '@/lib/aiInputLimits';
 import { createClient } from '@/lib/supabase/client';
+import { AI_UPGRADE_REQUIRED, AIUpgradeRequiredError } from '@/lib/aiAccess';
 
 /**
  * Calls /api/ai for the four narrowly-typed actions. The /api/ai route
@@ -52,10 +53,13 @@ async function postAI(body: Record<string, unknown>): Promise<string> {
     // Prefer the JSON {error} shape that /api/ai itself returns; fall
     // back to the raw text body for non-JSON gateway errors.
     let detail = raw.slice(0, 200).trim();
+    let code: string | undefined;
     try {
-      const parsed = JSON.parse(raw) as { error?: string; message?: string };
+      const parsed = JSON.parse(raw) as { error?: string; message?: string; code?: string };
       detail = parsed.error ?? parsed.message ?? detail;
+      code = parsed.code;
     } catch { /* keep the raw text */ }
+    if (code === AI_UPGRADE_REQUIRED) throw new AIUpgradeRequiredError(detail);
     const status = res.statusText ? `${res.status} ${res.statusText}` : `${res.status}`;
     throw new Error(detail ? `${status}: ${detail}` : `AI request failed (${status})`);
   }

@@ -37,7 +37,7 @@ test('all JSON body routes reject oversized requests without mutations', async (
   const old = process.env.ANTHROPIC_API_KEY; process.env.ANTHROPIC_API_KEY = 'test';
   const keys = ['LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET', 'LIVEKIT_URL'];
   const prior = keys.map(k => process.env[k]); keys.forEach(k => { process.env[k] = 'test'; });
-  const admin = { auth: { getUser: async () => ({ data: { user: { id: 'user' } } }) }, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { plan: 'free' } }) }) }) }) };
+  const admin = { auth: { getUser: async () => ({ data: { user: { id: 'user' } } }) }, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { plan: 'premium' } }) }) }) }) };
   const local = { ...mocks, '@supabase/supabase-js': { createClient: () => admin }, '@anthropic-ai/sdk': { default: class {} } };
   try {
     for (const route of ['ai', 'referral/process', 'stripe/checkout', 'livekit/token', 'room/leave']) {
@@ -110,7 +110,7 @@ test('AI rejects invalid input without charging quota and hides provider failure
   let profileError = null, reserveCount = 0, refunds = 0;
   const admin = {
     auth: { getUser: async () => ({ data: { user: { id: 'user' } } }) },
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { plan: 'free' }, error: profileError }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { plan: 'premium' }, error: profileError }) }) }) }),
     rpc: async name => { if (name === 'reserve_ai_request_v3') { reserveCount++; return { data: { reservation: 'reservation', limit: null }, error: null }; } if (name === 'refund_ai_request') refunds++; return { data: true, error: null }; },
   };
   const { POST } = loadSource('src/app/api/ai/route.ts', { ...mocks, '@supabase/supabase-js': { createClient: () => admin }, '@anthropic-ai/sdk': { default: class { messages = { create: async () => { throw Error('PRIVATE PROVIDER DETAIL'); } }; } } });

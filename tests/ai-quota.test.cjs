@@ -96,10 +96,11 @@ test('AI route finalizes successful results and attempts refunds for provider fa
   const operations = [];
   const sent = [];
   let providerFails = false;
-  let quotaReply = { reservation: 'reservation', limit: null, daily_limit: 5, monthly_limit: 15 };
+  let quotaReply = { reservation: 'reservation', limit: null, daily_limit: 40, monthly_limit: 300 };
+  let profile = { plan: 'premium' };
   const admin = {
     auth: { getUser: async () => ({ data: { user: { id: 'user' } } }) },
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { plan: 'free' } }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: profile }) }) }) }),
     rpc: async (name, args) => {
       operations.push(name);
       if (name === 'reserve_ai_request_v3') {
@@ -122,6 +123,7 @@ test('AI route finalizes successful results and attempts refunds for provider fa
     assert.equal((await POST(request())).status,200);
     assert.deepEqual(operations,['reserve_ai_request_v3','complete_ai_request']);
     assert.match(sent[0].system, /study assistant/, 'every request carries the study-focused system prompt');
+    assert.equal(sent[0].model, 'claude-haiku-5-5');
     assert.match(sent[0].system, /decline/);
     operations.length = 0; providerFails = true;
     assert.equal((await POST(request())).status,500);
@@ -129,17 +131,31 @@ test('AI route finalizes successful results and attempts refunds for provider fa
 
     // Limits: no provider call, 429 with a message naming the limit that was hit.
     operations.length = 0; sent.length = 0; providerFails = false;
-    quotaReply = { reservation: null, limit: 'daily', daily_limit: 5, monthly_limit: 15 };
+    quotaReply = { reservation: null, limit: 'daily', daily_limit: 40, monthly_limit: 300 };
     let res = await POST(request());
     assert.equal(res.status, 429);
-    assert.match(res.body.error, /Daily AI limit reached \(5\/5 today on the Free plan\)/);
-    assert.match(res.body.error, /40 requests\/day/);
-    quotaReply = { reservation: null, limit: 'monthly', daily_limit: 5, monthly_limit: 15 };
+    assert.match(res.body.error, /Daily AI limit reached \(40\/40 today on the Premium plan\)/);
+    assert.match(res.body.error, /100 requests\/day/);
+    quotaReply = { reservation: null, limit: 'monthly', daily_limit: 40, monthly_limit: 300 };
     res = await POST(request());
     assert.equal(res.status, 429);
-    assert.match(res.body.error, /Monthly AI limit reached \(15\/15/);
+    assert.match(res.body.error, /Monthly AI limit reached \(300\/300/);
     assert.equal(sent.length, 0, 'the provider is never called once a limit is hit');
     assert.deepEqual(operations, ['reserve_ai_request_v3', 'reserve_ai_request_v3']);
+
+    // Free plan: no AI. 403 with the upgrade code, no quota reserved, no provider call.
+    operations.length = 0; sent.length = 0;
+    quotaReply = { reservation: 'reservation', limit: null, daily_limit: 40, monthly_limit: 300 };
+    profile = { plan: 'free', is_vip: false };
+    res = await POST(request());
+    assert.equal(res.status, 403);
+    assert.equal(res.body.code, 'AI_UPGRADE_REQUIRED');
+    assert.deepEqual(operations, []);
+    assert.equal(sent.length, 0);
+    // A VIP account on the free plan keeps AI.
+    profile = { plan: 'free', is_vip: true };
+    assert.equal((await POST(request())).status, 200);
+    assert.equal(sent.length, 1);
   } finally {
     if (oldKey === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = oldKey;

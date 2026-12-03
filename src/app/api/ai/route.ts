@@ -5,6 +5,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { PLAN_LIMITS, PLAN_LABELS, nextUpgradePlan, type Plan } from '@/lib/planLimits';
+import { AI_UPGRADE_REQUIRED, planHasAI } from '@/lib/aiAccess';
 import { STUDY_SYSTEM_PROMPT } from '@/lib/aiPrompts';
 import type { AiReservation } from '@/lib/aiQuota';
 
@@ -77,13 +78,22 @@ async function handlePost(req: NextRequest) {
   const month = new Date().toISOString().slice(0, 7); // "YYYY-MM"
   const { data: profile, error: profileError } = await admin
     .from('profiles')
-    .select('plan')
+    .select('plan, is_vip')
     .eq('id', user.id)
     .maybeSingle();
 
   if (profileError) throw profileError;
 
   const plan: Plan = profile?.plan === 'pro' || profile?.plan === 'premium' ? profile.plan : 'free';
+
+  // AI is a paid feature. Answer before reading the body or reserving quota so
+  // the client can show the upgrade card (the database cap is 0 as well).
+  if (!planHasAI(plan, profile?.is_vip === true)) {
+    return NextResponse.json(
+      { error: 'AI is available on Premium and Pro. Upgrade to use AI.', code: AI_UPGRADE_REQUIRED },
+      { status: 403 },
+    );
+  }
 
   let reservation: string | null = null;
 
@@ -159,7 +169,7 @@ async function handlePost(req: NextRequest) {
     }
 
     const message = await client.messages.create({
-      model: 'claude-haiku-4-5',
+      model: 'claude-haiku-5-5',
       max_tokens: 1024,
       system: STUDY_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: prompt }],
