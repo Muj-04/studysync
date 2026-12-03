@@ -237,3 +237,15 @@ test('LiveKit denies new tokens for closed, expired or missing rooms even when m
   }
   assert.equal(signed, 2);
 });
+
+test('landing and pricing pages promise the Free plan the AI it really has', () => {
+  const fs = require('node:fs');
+  const { PLAN_LIMITS } = loadSource('src/lib/planLimits.ts');
+  const n = PLAN_LIMITS.free.aiRequestsPerMonth;
+  const landing = fs.readFileSync('src/app/page.tsx', 'utf8');
+  const free = landing.match(/const FREE_FEATURES\s*=\s*\[([^\]]*)\]/)[1];
+  assert.match(free, new RegExp(`AI \\(${n} requests/month\\)`));
+  assert.doesNotMatch(landing, /Gemini/, 'the AI is not Gemini');
+  const i18n = fs.readFileSync('src/lib/i18n.ts', 'utf8');
+  assert.match(i18n, new RegExp(`price_free_f4: 'AI \\(${n} requests/month\\)'`));
+});

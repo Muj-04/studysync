@@ -56,13 +56,13 @@ const FEATURES = [
   {
     icon: <Sparkles size={20} />,
     title: 'AI Assistant',
-    desc: 'Summarize chapters, explain concepts, generate flashcards, and quiz yourself — powered by Gemini.',
+    desc: 'Summarize chapters, explain concepts, generate flashcards, and quiz yourself.',
     color: '#f59e0b',
     glow: 'rgba(245,158,11,0.18)',
   },
 ] as const;
 
-const FREE_FEATURES    = ['Up to 3 documents', '30 MB voice storage', 'Basic drawing tools', 'AI Summary (15/month)'];
+const FREE_FEATURES    = ['Up to 3 documents', '30 MB voice storage', 'Basic drawing tools', 'AI (3 requests/month)'];
 const PREMIUM_FEATURES = ['Unlimited documents', '1 GB voice storage', 'All drawing tools', 'AI (300 req/month)', 'Study Rooms (5 members)', 'Friends & invites'];
 const PRO_FEATURES     = ['Everything in Premium', '5 GB voice storage', 'AI (1,000 req/month)', 'Study Rooms (20 members)', 'AI Flashcards & Quiz', 'Early access to features'];
 
