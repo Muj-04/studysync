@@ -1,4 +1,5 @@
-import { storageGet, storageSet, storageKeys, storageRemove } from '@/lib/storage';
+import { storageGet as diskGet, storageKeys as diskKeys, storageRemove as diskRemove } from '@/lib/storage';
+import { storageSetWithRelief } from '@/lib/storagePressure';
 
 export interface DocumentScope {
   ownerId: string; documentId: string; generation: string; collection: string; pageKey: string;
@@ -8,6 +9,30 @@ export interface DocumentWrite extends DocumentScope {
   status: 'pending' | 'conflict' | 'blocked'; error?: string; createdAt: number;
 }
 const prefix = 'studysync_document_outbox_';
+// Writes that did not fit in localStorage (it is small on iPad Safari) are kept
+// here for the life of the tab. They are still sent to the server; they only
+// lose the reload-survival that localStorage gives. Reads see both layers.
+const memoryOnly = new Map<string, unknown>();
+function storageGet<T>(k: string): T | null {
+  return memoryOnly.has(k) ? memoryOnly.get(k) as T : diskGet<T>(k);
+}
+function storageKeys(p: string): string[] {
+  return [...new Set([...diskKeys(p), ...[...memoryOnly.keys()].filter(k => k.startsWith(p))])];
+}
+function storageRemove(k: string): boolean {
+  memoryOnly.delete(k);
+  return diskRemove(k);
+}
+function storageSet(k: string, value: unknown): boolean {
+  if (storageSetWithRelief(k, value)) { memoryOnly.delete(k); return true; }
+  memoryOnly.set(k, JSON.parse(JSON.stringify(value)));
+  return true;
+}
+/** True while some unsynced work for this owner exists only in this tab's memory. */
+export function hasMemoryOnlyDocumentWrites(ownerId: string): boolean {
+  const p = `${prefix}${encodeURIComponent(ownerId)}:write:`;
+  return [...memoryOnly.keys()].some(k => k.startsWith(p) && !k.endsWith(':attempt'));
+}
 const active = new Map<string, Promise<void>>();
 // Revisions belong to the editor that observed them, not the shared browser.
 const writerId = crypto.randomUUID();
@@ -44,7 +69,7 @@ function entryKey(entry: DocumentWrite) { return `${key(entry.ownerId)}write:${e
 function baselineKey(scope: DocumentScope) { return `${key(scope.ownerId)}baseline:${scopeKey(scope)}`; }
 function cancelledKey(owner: string, doc: string) { return `${key(owner)}cancelled:${encodeURIComponent(doc)}`; }
 function persist(key: string, value: unknown) {
-  if (!storageSet(key, value)) throw new Error('Recovery storage is unavailable or full. Keep this tab open and export your work.');
+  storageSet(key, value); // falls back to memory, never blocks the save
   notify();
 }
 export function observeDocumentCollection(scope: DocumentScope, revision: number): void {

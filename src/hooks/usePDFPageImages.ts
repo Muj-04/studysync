@@ -1,3 +1,4 @@
+import { storageSetWithRelief, writeCache } from '@/lib/storagePressure';
 import { retainDocumentSnapshot, releaseDocumentSnapshot } from '@/lib/documentRecovery';
 import { markDocumentCollectionEdited } from '@/lib/documentOutbox';
 import { useState, useCallback, useRef, useEffect } from 'react';
@@ -59,12 +60,14 @@ export function usePDFPageImages(expectedOwner?: string | null) {
     const docMap = { ...(imagesRef.current[docId] ?? {}), [pageNumber]: images };
     imagesRef.current = { ...imagesRef.current, [docId]: docMap };
     setAllPageImages(imagesRef.current);
-    const stored = storageGet<Record<string, PageImagesMap>>(KEYS.PAGE_IMAGES) ?? {};
-    storageSet(KEYS.PAGE_IMAGES, { ...stored, [docId]: docMap });
+    // Mark the page as waiting to sync BEFORE caching it: when storage is full
+    // the cache keeps only pending pages, so this page must already be listed.
     const pageKey = `${docId}:${pageNumber}`;
     pendingPages.current.add(pageKey);
     editedPages.current.add(pageKey);
-    storageSet(pendingKey, [...pendingPages.current]);
+    storageSetWithRelief(pendingKey, [...pendingPages.current]);
+    const stored = storageGet<Record<string, PageImagesMap>>(KEYS.PAGE_IMAGES) ?? {};
+    writeCache(KEYS.PAGE_IMAGES, { ...stored, [docId]: docMap });
     saves.schedule(docId, String(pageNumber), async (isCurrent) => {
       const uid = await ensureUserId();
       if (!uid || !isCurrent()) return;
@@ -96,7 +99,7 @@ export function usePDFPageImages(expectedOwner?: string | null) {
     }
     if (hasRemote) {
       const stored2 = storageGet<Record<string, PageImagesMap>>(KEYS.PAGE_IMAGES) ?? {};
-      storageSet(KEYS.PAGE_IMAGES, { ...stored2, [docId]: merged });
+      writeCache(KEYS.PAGE_IMAGES, { ...stored2, [docId]: merged });
     }
   }, []);
 
@@ -126,7 +129,7 @@ export function usePDFPageImages(expectedOwner?: string | null) {
     setAllPageImages(next);
     const stored = storageGet<Record<string, unknown>>(KEYS.PAGE_IMAGES) ?? {};
     delete stored[docId];
-    storageSet(KEYS.PAGE_IMAGES, stored);
+    writeCache(KEYS.PAGE_IMAGES, stored);
   }, [saves, pendingKey]);
 
   return { getPageImages, setPageImages, seedPageImages, loadLocalPageImages, deletePageImage, removePageImagesForDocument, allPageImages, fetchAllPageImages };
