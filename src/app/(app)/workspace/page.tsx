@@ -733,6 +733,13 @@ export default function WorkspacePage() {
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
   const [rightPanelTab, setRightPanelTab]   = useState<'notes' | 'ai' | 'chat'>('ai');
   const [navBarVisible, setNavBarVisible]   = useState(true);
+  // Phones start with the page itself: both side panels closed (they open over it).
+  const [mobilePanelsReset, setMobilePanelsReset] = useState(false);
+  if (isMobile && !mobilePanelsReset) {
+    setMobilePanelsReset(true);
+    setSidebarOpen(false);
+    setRightPanelOpen(false);
+  }
   const [searchOpen, setSearchOpen]         = useState(false);
   const [viewMode, setViewMode]             = useState<'page' | 'scroll'>(() => {
     if (typeof window === 'undefined') return 'page';
@@ -1191,8 +1198,9 @@ export default function WorkspacePage() {
   // ─────────────────────────────────────────────────────────────────────────
   return (
     <div
-      className="h-screen flex flex-col overflow-hidden"
-      style={{ background: 'var(--bg-app)', color: 'var(--text-1)' }}
+      className={isMobile ? 'flex flex-col overflow-hidden' : 'h-screen flex flex-col overflow-hidden'}
+      // On phones the app's 48px top bar sits above this page, so fill only the rest.
+      style={{ background: 'var(--bg-app)', color: 'var(--text-1)', ...(isMobile ? { height: 'calc(100dvh - 48px)' } : {}) }}
     >
 
       {/* ══ Header ══ */}
@@ -1228,7 +1236,7 @@ export default function WorkspacePage() {
           <nav
             aria-label="Breadcrumb"
             style={{
-              display: 'flex', alignItems: 'center', gap: 6,
+              display: isMobile ? 'none' : 'flex', alignItems: 'center', gap: 6,
               fontSize: 13, color: 'var(--text-2)',
               marginLeft: 6, minWidth: 0,
             }}
@@ -1262,7 +1270,7 @@ export default function WorkspacePage() {
           aria-label="Search everything (Ctrl+K)"
           title="Search everything (Ctrl+K)"
           style={{
-            flex: 1, maxWidth: 560, minWidth: 240,
+            flex: 1, maxWidth: 560, minWidth: isMobile ? 0 : 240,
             display: 'flex', alignItems: 'center', gap: 10,
             height: 36, padding: '0 14px',
             background: 'var(--bg-elevated)',
@@ -1422,12 +1430,21 @@ export default function WorkspacePage() {
         <div className="flex flex-1 overflow-hidden animate-fade-in">
 
           {/* ── Left sidebar (thumbnails) ── */}
+          {/* On phones the side panels open over the page, with a backdrop to close them. */}
+          {isMobile && !isFullscreen && (sidebarOpen || rightPanelOpen) && (
+            <div
+              aria-hidden="true"
+              onClick={() => { setSidebarOpen(false); setRightPanelOpen(false); }}
+              style={{ position: 'fixed', inset: 0, top: 104, background: 'rgba(0,0,0,0.45)', zIndex: 640 }}
+            />
+          )}
           <div
             style={{
-              width: isFullscreen ? 0 : sidebarOpen ? sidebarWidth : 0,
+              width: isFullscreen ? 0 : sidebarOpen ? (isMobile ? 'min(85vw, 320px)' : sidebarWidth) : 0,
               overflow: 'hidden',
               transition: isDraggingLeft ? 'none' : 'width 0.3s ease',
               flexShrink: 0,
+              ...(isMobile ? { position: 'fixed' as const, top: 104, bottom: 0, insetInlineStart: 0, zIndex: 650, background: 'var(--bg-app)' } : {}),
             }}
           >
             <SidebarThumbnails
@@ -1450,7 +1467,7 @@ export default function WorkspacePage() {
           </div>
 
           {/* ── Left resize handle ── */}
-          {sidebarOpen && !isFullscreen && (
+          {sidebarOpen && !isFullscreen && !isMobile && (
             <div
               onMouseDown={startLeftDrag}
               style={{
@@ -1930,7 +1947,7 @@ export default function WorkspacePage() {
           </main>
 
           {/* ── Right resize handle ── */}
-          {rightPanelOpen && !isFullscreen && (
+          {rightPanelOpen && !isFullscreen && !isMobile && (
             <div
               onMouseDown={startRightDrag}
               style={{
@@ -1949,10 +1966,11 @@ export default function WorkspacePage() {
           {/* ── Right panel (document tools) ── */}
           <div
             style={{
-              width: isFullscreen ? 0 : rightPanelOpen ? rightPanelWidth : 0,
+              width: isFullscreen ? 0 : rightPanelOpen ? (isMobile ? 'min(92vw, 380px)' : rightPanelWidth) : 0,
               overflow: 'hidden',
               transition: isDraggingRight ? 'none' : 'width 0.3s ease',
               flexShrink: 0,
+              ...(isMobile ? { position: 'fixed' as const, top: 104, bottom: 0, insetInlineEnd: 0, zIndex: 650, background: 'var(--bg-app)' } : {}),
             }}
           >
             <RightPanelTabs
