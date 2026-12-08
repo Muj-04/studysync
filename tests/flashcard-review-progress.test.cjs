@@ -31,6 +31,7 @@ async function mount(t) {
   const { default: Page } = loadSource('src/app/(app)/flashcards/page.tsx', {
     react, 'react/jsx-runtime': {jsx,jsxs:jsx},
     'lucide-react': new Proxy({}, {get:()=>()=>null}), '@/hooks/useAuthGuard': {useAuthGuard() {}},
+    '@/contexts/LanguageContext': { useLanguage: () => ({ t: key => loadSource('src/lib/i18n.ts').translate(key, 'en') }) },
     '@/lib/supabase/db': { reviewFlashcard, loadDeckFlashcards: async () => [card],
       fetchFlashcardDecks: async () => [{id:'deck',name:'Synthetic deck',cardCount:1,dueCount:1,masteredCount:0}],
       fetchLibraryDocuments:async()=>[], getStudyStreak:async()=>0 },
