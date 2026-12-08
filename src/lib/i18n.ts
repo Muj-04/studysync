@@ -671,6 +671,9 @@ const en = {
   price_pro_f5: 'AI Flashcards & Quiz (coming soon)',
   price_pro_f6: 'Study analytics dashboard',
   price_pro_f7: 'Early access to new features',
+  ws_reupload_title: "Your documents are in your account",
+  ws_reupload_body: "PDF files stay on the device you uploaded them from. Upload the same file on this device to continue: your notes, drawings and bookmarks will come back.",
+  ws_reupload_more: "and {n} more",
 };
 
 const ar: typeof en = {
@@ -1342,6 +1345,9 @@ const ar: typeof en = {
   price_pro_f5: 'بطاقات ذكاء اصطناعي وتقييمات (قريباً)',
   price_pro_f6: 'لوحة تحليلات الدراسة',
   price_pro_f7: 'وصول مبكر للميزات الجديدة',
+  ws_reupload_title: "مستنداتك محفوظة في حسابك",
+  ws_reupload_body: "تبقى ملفات PDF على الجهاز الذي رُفعت منه. ارفع الملف نفسه على هذا الجهاز للمتابعة، وستعود ملاحظاتك ورسوماتك وإشاراتك المرجعية.",
+  ws_reupload_more: "و{n} أخرى",
 };
 
 export type TranslationKey = keyof typeof en;

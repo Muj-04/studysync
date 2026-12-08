@@ -30,11 +30,24 @@ export function useSessionGuard({ onKicked }: { onKicked?: () => void } = {}) {
       if (disposed || !profile || profile.plan === 'free' || profile.isVip) return;
       enforcing = true;
 
+      // This device may have been signed out (to make room for a newer one)
+      // while it was closed. Don't silently take a slot back: sign it out.
+      const { data: own } = await supabase.from('active_sessions')
+        .select('revoked').eq('user_id', user.id).eq('session_id', sessionId).maybeSingle();
+      if (disposed) return;
+      if (own?.revoked === true && !kickedRef.current) {
+        kickedRef.current = true;
+        await supabase.auth.signOut({ scope: 'local' });
+        await clearLocalUserData();
+        onKicked?.();
+        return;
+      }
+
       // Register (or re-confirm) this session
       await registerSession(sessionId, navigator.userAgent.slice(0, 200));
       if (disposed) return;
 
-      // Watch for another device registering — payload.new.session_id will differ
+      // Watch for this device being signed out to make room for a newer one
       const channel = supabase
         .channel(`session_guard:${user.id}`)
         .on(
@@ -46,8 +59,10 @@ export function useSessionGuard({ onKicked }: { onKicked?: () => void } = {}) {
             filter: `user_id=eq.${user.id}`,
           },
           (payload) => {
-            const newId = (payload.new as { session_id: string }).session_id;
-            if (!disposed && newId !== sessionIdRef.current && !kickedRef.current) {
+            // Each device has its own row. Only this device's row being revoked
+            // (it was the oldest when a new device signed in) signs it out.
+            const row = payload.new as { session_id: string; revoked?: boolean };
+            if (!disposed && row.session_id === sessionIdRef.current && row.revoked === true && !kickedRef.current) {
               kickedRef.current = true;
               supabase.auth.signOut({ scope: 'local' })
                 .then(() => clearLocalUserData())
