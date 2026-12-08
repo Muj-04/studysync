@@ -81,6 +81,23 @@ export function observeDocumentCollection(scope: DocumentScope, revision: number
   persist(baselineKey(scope), revision);
   observedRevisions.set(scopeKey(scope), revision);
 }
+/**
+ * For views that merge the cloud read with their local edits (bookmarks: remote
+ * list plus local-only marks) and then save the merged result. Saving that
+ * merge cannot drop anything the server holds, so the scope may take the
+ * revision of the read it merged, even though it was edited while loading.
+ * Returns false when no committed read for the scope is known.
+ */
+export function adoptMergedDocumentRevision(owner: string, doc: string, collection: string, page = ''): boolean {
+  const snapshot = collectionSnapshots.get(JSON.stringify([owner, doc, collection]));
+  if (!snapshot || withheldScopes.has(editKey(owner, doc, collection, page))) return false;
+  const scope = { ownerId: owner, documentId: doc, collection, pageKey: page, generation: snapshot.generation };
+  const revision = Number(snapshot.revisions[page] ?? 0);
+  if (!Number.isSafeInteger(revision) || revision < 0) return false;
+  persist(baselineKey(scope), revision);
+  observedRevisions.set(scopeKey(scope), revision);
+  return true;
+}
 export function listDocumentWrites(ownerId: string): DocumentWrite[] {
   return storageKeys(`${key(ownerId)}write:`).filter(key => !key.endsWith(':attempt')).map(key => {
     const entry = storageGet<DocumentWrite>(key);

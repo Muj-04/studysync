@@ -73,3 +73,28 @@ test('an empty snapshot adopted after a raw edit cannot manufacture its baseline
   f.observeDocumentCollectionSnapshot(scope, {});
   assert.equal(f.stageDocumentWrite(scope,[{canvas_data:'early stroke'}]).expectedRevision,null);
 });
+
+test('a merged list edited while loading takes the read revision and replaces its blocked writes', () => {
+  const f = fixture();
+  const bm = { ownerId: 'A', documentId: 'doc', generation: 'gen', collection: 'bookmarks', pageKey: '' };
+  f.withholdDocumentCollection('A', 'doc', 'bookmarks', '');
+  f.markDocumentCollectionEdited('A', 'doc', 'bookmarks');
+  const blocked = f.stageDocumentWrite(bm, [{ id: 'local' }]);
+  assert.equal(blocked.status, 'blocked');
+  // The read finishes: snapshot known, scope admitted, but the edited scope is not observed.
+  f.observeDocumentCollectionSnapshot(bm, { '': 5 });
+  f.admitDocumentCollection('A', 'doc', 'bookmarks', '');
+  f.observeDocumentCollection(bm, 5);
+  assert.equal(f.stageDocumentWrite(bm, [{ id: 'local' }]).status, 'blocked', 'without adopting, saves stay blocked');
+  assert.equal(f.adoptMergedDocumentRevision('A', 'doc', 'bookmarks'), true);
+  const merged = f.stageDocumentWrite(bm, [{ id: 'remote' }, { id: 'local' }]);
+  assert.equal(merged.status, 'pending');
+  assert.equal(merged.expectedRevision, 5);
+  assert.deepEqual(f.listDocumentWrites('A').map(e => e.writeId), [merged.writeId], 'blocked writes are replaced');
+});
+test('adopting is refused while the scope is still loading', () => {
+  const f = fixture();
+  f.observeDocumentCollectionSnapshot({ ownerId: 'A', documentId: 'doc', generation: 'gen', collection: 'bookmarks', pageKey: '' }, { '': 2 });
+  f.withholdDocumentCollection('A', 'doc', 'bookmarks', '');
+  assert.equal(f.adoptMergedDocumentRevision('A', 'doc', 'bookmarks'), false);
+});

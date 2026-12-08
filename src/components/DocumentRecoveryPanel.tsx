@@ -33,7 +33,16 @@ export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { owner
     const unsubscribeLocal = subscribeDocumentRecovery(refresh);
     window.addEventListener('online', retry);
     window.addEventListener('storage', refresh);
-    return () => { active = false; token.active = false; unsubscribe(); unsubscribeLocal(); window.removeEventListener('online', retry); window.removeEventListener('storage', refresh); };
+    // Saves queued while offline or during a failed request must go out on their
+    // own: when the tab comes back to the front, and every 30 seconds while any
+    // write is still waiting (the browser's 'online' event is not always fired).
+    const onVisible = () => { if (document.visibilityState === 'visible' && navigator.onLine !== false) retry(); };
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(() => {
+      if (navigator.onLine === false) return;
+      if (listDocumentWrites(ownerId).some(entry => entry.status === 'pending')) retry();
+    }, 30_000);
+    return () => { active = false; token.active = false; unsubscribe(); unsubscribeLocal(); window.removeEventListener('online', retry); window.removeEventListener('storage', refresh); document.removeEventListener('visibilitychange', onVisible); window.clearInterval(timer); };
   }, [ownerId]);
   if (!ownerId || dismissed || items.length === 0) return null;
   const owner = ownerId;

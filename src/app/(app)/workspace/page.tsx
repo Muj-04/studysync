@@ -14,6 +14,8 @@ import { useRouter } from 'next/navigation';
 import { useTextNotes } from '@/hooks/useTextNotes';
 import { deletePendingDocumentNotes } from '@/lib/documentLocalData';
 import { useEffect, useState, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
+import { adoptMergedDocumentRevision, listDocumentWrites } from '@/lib/documentOutbox';
+import { DOCUMENT_WRITES_RETRIED_EVENT } from '@/lib/supabase/documentCollections';
 import {
   BookOpen, X, PanelLeft, PanelRight,
   ChevronUp, Search, CheckCircle, Users, Share2,
@@ -374,6 +376,22 @@ export default function WorkspacePage() {
   // Load per-document data from Supabase when the active document changes.
   const commitHydration = useDocumentHydrationCommit();
 
+  // After queued saves are retried (back online, Try again), read the open
+  // document from the cloud again. That drops safety copies the server now
+  // holds, so the "not saved" banner clears without a reload.
+  const [cloudResync, setCloudResync] = useState(0);
+  useEffect(() => {
+    if (!userId) return;
+    const onRetried = (event: Event) => {
+      const owner = (event as CustomEvent<{ ownerId?: string }>).detail?.ownerId;
+      if (owner !== userId || !activeDocumentId) return;
+      if (listDocumentWrites(userId).some(entry => entry.documentId === activeDocumentId && entry.status === 'pending')) return;
+      setCloudResync(n => n + 1);
+    };
+    window.addEventListener(DOCUMENT_WRITES_RETRIED_EVENT, onRetried);
+    return () => window.removeEventListener(DOCUMENT_WRITES_RETRIED_EVENT, onRetried);
+  }, [userId, activeDocumentId]);
+
   // upsertDocument returns the canonical ID (cross-device stable). If it differs
   // from the locally-generated UUID, we remap state/localStorage and let the
   // effect re-run with the canonical ID before fetching any data.
@@ -459,7 +477,7 @@ export default function WorkspacePage() {
     syncDoc().catch(error => { hydration.cancel(); console.error(error); });
     return () => { cancelled = true; hydration.cancel(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeDocumentId, userId]);
+  }, [activeDocumentId, userId, cloudResync]);
 
   useEffect(() => {
     if (currentPdfPage !== null) goToPage(currentPdfPage);
@@ -529,6 +547,22 @@ export default function WorkspacePage() {
       : []);
   }
 
+  const persistBookmarks = useCallback((docId: string, marks: Bookmark[]) => {
+    bookmarkEditVersions.current.set(docId, (bookmarkEditVersions.current.get(docId) ?? 0) + 1);
+    const stored = storageGet<Record<string, Bookmark[]>>(KEYS.BOOKMARKS) ?? {};
+    stored[docId] = marks;
+    storageSet(KEYS.BOOKMARKS, stored);
+    if (userIdRef.current) {
+      const owner = userIdRef.current;
+      retainDocumentSnapshot(owner, docId, KEYS.BOOKMARKS, marks);
+      void dbSaveBookmarks(docId, marks, owner)
+        .then(() => releaseDocumentSnapshot(owner, docId, KEYS.BOOKMARKS, marks))
+        .catch(console.error);
+    }
+  }, []);
+
+  const bookmarkRebase = useRef<{ docId: string; marks: Bookmark[] } | null>(null);
+  const [bookmarkRebaseTick, setBookmarkRebaseTick] = useState(0);
   useEffect(() => {
     if (!activeDocumentId || !userId) return;
     let cancelled = false;
@@ -544,23 +578,34 @@ export default function WorkspacePage() {
       setBookmarks(merged);
       // Cached-only bookmarks remain local; a fetch never creates a write.
       commitHydration(hydration);
+      const bookmarkWrites = listDocumentWrites(userId).filter(entry => entry.documentId === activeDocumentId && entry.collection === 'bookmarks');
+      if (bookmarkWrites.some(entry => entry.status === 'blocked')) {
+        // Bookmarks edited before this read finished were queued without a cloud
+        // revision ("blocked") and could never be sent. They are real edits, not
+        // a stale cache: save the merged list now that the revision is known.
+        // The new write replaces the blocked ones. It is sent after the read
+        // above is committed (next effect pass), so it carries that revision.
+        bookmarkRebase.current = { docId: activeDocumentId, marks: merged };
+        setBookmarkRebaseTick(n => n + 1);
+      } else if (bookmarkWrites.length === 0 && localOnly.length === 0 && local.length === remote.length) {
+        // Every local bookmark is on the server and nothing is waiting to be
+        // sent, so an earlier safety copy of this list is not unsaved work.
+        reconcileDocumentRecovery(userId, activeDocumentId, {}, [KEYS.BOOKMARKS]);
+      }
     }).catch(error => { hydration.cancel(); console.error(error); });
     return () => { cancelled = true; hydration.cancel(); };
-  }, [activeDocumentId, userId, commitHydration]);
+  }, [activeDocumentId, userId, commitHydration, cloudResync, persistBookmarks]);
 
-  const persistBookmarks = useCallback((docId: string, marks: Bookmark[]) => {
-    bookmarkEditVersions.current.set(docId, (bookmarkEditVersions.current.get(docId) ?? 0) + 1);
-    const stored = storageGet<Record<string, Bookmark[]>>(KEYS.BOOKMARKS) ?? {};
-    stored[docId] = marks;
-    storageSet(KEYS.BOOKMARKS, stored);
-    if (userIdRef.current) {
-      const owner = userIdRef.current;
-      retainDocumentSnapshot(owner, docId, KEYS.BOOKMARKS, marks);
-      void dbSaveBookmarks(docId, marks, owner)
-        .then(() => releaseDocumentSnapshot(owner, docId, KEYS.BOOKMARKS, marks))
-        .catch(console.error);
-    }
-  }, []);
+  // Runs after the hydration commit effect (declared earlier), so the bookmark
+  // scope has its cloud revision when the rebased list is staged.
+  useEffect(() => {
+    const rebase = bookmarkRebase.current;
+    if (!rebase) return;
+    bookmarkRebase.current = null;
+    if (!userId || !adoptMergedDocumentRevision(userId, rebase.docId, 'bookmarks')) return;
+    persistBookmarks(rebase.docId, rebase.marks);
+  }, [bookmarkRebaseTick, persistBookmarks, userId]);
+
 
   const isCurrentPageBookmarked = bookmarks.some((b) => b.virtualIndex === virtualIndex);
 
