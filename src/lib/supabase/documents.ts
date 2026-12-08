@@ -25,6 +25,14 @@ export async function fetchDocuments(): Promise<Array<{ id: string; name: string
   return data ?? [];
 }
 
+/** Ids of the documents saved to the signed-in account. Throws if they can't be read. */
+export async function fetchDocumentIds(): Promise<Set<string>> {
+  const uid = await userId(); if (!uid) throw new Error('Sign in to open a document');
+  const { data, error } = await sb().from('documents').select('id').eq('user_id', uid);
+  if (error) throw error;
+  return new Set((data ?? []).map((row: { id: string }) => row.id));
+}
+
 export async function deleteDocument(docId: string) {
   const owner = userId();
   return enqueueDocumentDeletion(docId, async () => {

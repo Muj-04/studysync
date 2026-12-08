@@ -74,7 +74,10 @@ import {
   getProfile,
   deleteAllDataForDocument,
   fetchDocuments,
+  fetchDocumentIds,
 } from '@/lib/supabase/db';
+import { filesWithinDocumentLimit, isDocumentQuotaError } from '@/lib/documentLimit';
+import { identifyPdf } from '@/lib/documentIdentity';
 import { getPendingReopenFile, clearPendingReopenFile } from '@/lib/pendingReopenFile';
 import { getPdfBlob } from '@/lib/pdfStore';
 import type { BlankPage, TextNote, Bookmark } from '@/types';
@@ -963,12 +966,25 @@ export default function WorkspacePage() {
   const handleFilesAdded = useCallback(async (files: File[]) => {
     const docLimit = effectivePlanLimits(userPlan, isVip).documents;
     if (docLimit !== Infinity) {
-      const remaining = docLimit - documents.length;
-      if (remaining <= 0) {
-        setLimitModal('documents');
-        return;
+      // Count the documents saved to the account, not the tabs open here.
+      // Re-opening one of them is always allowed.
+      const accountIds = await fetchDocumentIds().catch(() => null);
+      if (accountIds) {
+        const owner = userIdRef.current ?? undefined;
+        const { allowed, blocked } = await filesWithinDocumentLimit(files, docLimit, accountIds,
+          async (f) => f.name.toLowerCase().endsWith('.pptx') ? null : (await identifyPdf(f, undefined, owner)).id);
+        if (blocked > 0) setLimitModal('documents');
+        files = allowed;
+        if (files.length === 0) return;
+      } else {
+        // Offline: fall back to the open tabs; the server still enforces the limit.
+        const remaining = docLimit - documents.length;
+        if (remaining <= 0) {
+          setLimitModal('documents');
+          return;
+        }
+        files = files.slice(0, remaining);
       }
-      files = files.slice(0, remaining);
     }
     let anyRestored = false;
     for (const f of files) {
@@ -982,7 +998,10 @@ export default function WorkspacePage() {
             type: f.name.toLowerCase().endsWith('.pptx') ? 'pptx' : 'pdf',
             pageCount,
           }).then(() => { reconcileDocumentRecovery(userIdRef.current, docId, {}, ['source']); })
-            .catch(error => showToast(error instanceof Error ? error.message : 'Document registration failed; source retained locally.'));
+            .catch(error => {
+              if (isDocumentQuotaError(error)) { setLimitModal('documents'); return; }
+              showToast(error instanceof Error ? error.message : 'Document registration failed; source retained locally.');
+            });
         }
       }
     }
