@@ -100,9 +100,9 @@ export default function SettingsPage() {
         </span>
       </div>
 
-      <div style={{ display: 'flex', height: 'calc(100dvh - 52px)' }}>
+      <div className="settings-layout" style={{ display: 'flex', height: 'calc(100dvh - 52px)' }}>
         {/* ── Sidebar ── */}
-        <nav style={{
+        <nav className="settings-nav" style={{
           width: 220, flexShrink: 0,
           borderRight: '1px solid var(--border-subtle)',
           padding: '20px 12px',
@@ -135,7 +135,7 @@ export default function SettingsPage() {
         </nav>
 
         {/* ── Content ── */}
-        <main style={{
+        <main className="settings-content" style={{
           flex: 1, overflowY: 'auto',
           padding: '36px 48px',
           maxWidth: 640,

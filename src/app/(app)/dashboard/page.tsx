@@ -91,7 +91,7 @@ export default function DashboardPage() {
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg-app)', color: 'var(--text-1)', fontFamily: 'inherit' }}>
 
-      <main style={{ maxWidth: 920, margin: '0 auto', padding: '32px 24px 60px' }}>
+      <main style={{ maxWidth: 920, margin: '0 auto', padding: '32px clamp(14px, 4vw, 24px) 60px' }}>
 
         {loading && (
           <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--text-3)', fontSize: 13 }}>
@@ -105,8 +105,8 @@ export default function DashboardPage() {
             {session && (
               <div style={{
                 background: 'var(--bg-panel)', border: '1px solid var(--border)',
-                borderRadius: 4, padding: '22px 28px', marginBottom: 28,
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16,
+                borderRadius: 4, padding: '22px clamp(16px, 4vw, 28px)', marginBottom: 28,
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap',
               }}>
                 <div>
                   <p style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 6, letterSpacing: '0.02em' }}>
@@ -140,7 +140,7 @@ export default function DashboardPage() {
             )}
 
             {/* ── Stats ── */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 28 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 14, marginBottom: 28 }}>
               <StatCard label={t('dash_stat_documents')} value={totalDocuments}   icon={<FileText size={20} />}     color="var(--accent)" />
               <StatCard label={t('dash_stat_voice')}     value={totalVoiceNotes}  icon={<Mic size={20} />}           color="#a78bfa" />
               <StatCard label={t('dash_stat_text')}      value={totalTextNotes}   icon={<MessageSquare size={20} />} color="#34d399" />
@@ -155,7 +155,7 @@ export default function DashboardPage() {
             </div>
 
             {/* ── Two-column section ── */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 20 }}>
 
               {/* Recent Documents */}
               <div style={{ background: 'var(--bg-panel)', border: '1px solid var(--border)', borderRadius: 4, overflow: 'hidden' }}>
