@@ -1,7 +1,6 @@
 'use client';
 import { useEffect, useState, useCallback, use } from 'react';
 import { ArrowLeft, Heart, MessageSquare, Users, UserPlus, UserMinus } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
 import {
   getPublicProfile, getUserCommunityPosts,
   followUser, unfollowUser, togglePostLike, addPostComment, deletePostComment, deleteCommunityPost,

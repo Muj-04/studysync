@@ -5,7 +5,6 @@ import {
   MoreHorizontal, FileText, PenLine, ChevronDown, ChevronUp,
   UserPlus, UserMinus, Users, Flame, Clock, X, CheckCircle2,
 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
 import {
   fetchCommunityPosts, togglePostLike, addPostComment,
   deletePostComment, deleteCommunityPost,
