@@ -76,9 +76,9 @@ import {
 } from '@/lib/supabase/db';
 import { getPendingReopenFile, clearPendingReopenFile } from '@/lib/pendingReopenFile';
 import { getPdfBlob } from '@/lib/pdfStore';
+import { getSignedInUser } from '@/lib/supabase/signedInUser';
 import type { BlankPage, TextNote, Bookmark } from '@/types';
 import { MAX_UNDO_HISTORY, type Tool, type PenType } from '@/lib/drawing';
-import { getSignedInUser } from '@/lib/supabase/signedInUser';
 
 // Browser preferences need a server snapshot so hydration starts consistently.
 function subscribePreferences(onChange: () => void) {
