@@ -1,5 +1,7 @@
 'use client';
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
+import { usePaidPlan } from '@/hooks/usePaidPlan';
 import {
   Heart, MessageCircle, Share2, Bookmark, Trash2, Send,
   MoreHorizontal, FileText, PenLine, ChevronDown, ChevronUp,
@@ -854,6 +856,9 @@ const TABS: ReadonlyArray<{ id: Tab; label: string; icon: React.ElementType; ser
 
 export default function CommunityPage() {
   useAuthGuard();
+  const router = useRouter();
+  // Free accounts can read the feed; posting is a paid feature (pricing page).
+  const paidPlan = usePaidPlan();
 
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [loading, setLoading] = useState(true);
@@ -996,7 +1001,7 @@ export default function CommunityPage() {
 
           <button
             type="button"
-            onClick={() => setCreatePostOpen(true)}
+            onClick={() => { if (paidPlan === 'free') router.push('/pricing?upgrade=community'); else setCreatePostOpen(true); }}
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 7,
               height: 38, padding: '0 16px', borderRadius: 8,

@@ -448,6 +448,7 @@ export default function RoomClient({ roomId }: { roomId: string }) {
   const [friendsList, setFriendsList]   = useState<FriendEntry[]>([]);
   const [friendsLoading, setFriendsLoading] = useState(false);
   const [invitedIds, setInvitedIds]     = useState<Set<string>>(new Set());
+  const [needsPlanIds, setNeedsPlanIds] = useState<Set<string>>(new Set());
   const [invitingIds, setInvitingIds]   = useState<Set<string>>(new Set());
 
   const hasJoinedRef    = useRef(false);
@@ -1206,6 +1207,8 @@ export default function RoomClient({ roomId }: { roomId: string }) {
     try {
       const result = await inviteToRoom(friendId, roomId, roomName);
       if (result.error) {
+        // Free accounts cannot join rooms: say so instead of failing silently.
+        if (result.error === 'plan_required') setNeedsPlanIds((prev) => new Set(prev).add(friendId));
         console.error('[Room] invite failed:', result.error);
         return;
       }
@@ -1950,6 +1953,7 @@ export default function RoomClient({ roomId }: { roomId: string }) {
                 friendsList.map((f) => {
                   const sent = invitedIds.has(f.userId);
                   const sending = invitingIds.has(f.userId);
+                  const needsPlan = needsPlanIds.has(f.userId);
                   const displayN = f.username || 'Unknown';
                   const initials = displayN.trim().split(/\s+/).map((w) => w[0]?.toUpperCase() ?? '').slice(0, 2).join('');
                   return (
@@ -1970,6 +1974,9 @@ export default function RoomClient({ roomId }: { roomId: string }) {
                       <span style={{ flex: 1, fontSize: 13, fontWeight: 500, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {displayN}
                       </span>
+                      {needsPlan ? (
+                        <span style={{ fontSize: 11.5, color: 'var(--text-3)', whiteSpace: 'nowrap' }}>{t('room_invite_needs_plan')}</span>
+                      ) : (
                       <button
                         onClick={() => handleInviteFriend(f.userId)}
                         disabled={sending}
@@ -1989,6 +1996,7 @@ export default function RoomClient({ roomId }: { roomId: string }) {
                             ? <><UserPlus size={12} /> {t('room_resend_btn')}</>
                             : <><UserPlus size={12} /> {t('room_invite_btn')}</>}
                       </button>
+                      )}
                     </div>
                   );
                 })
