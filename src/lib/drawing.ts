@@ -47,6 +47,9 @@ export const PRESET_COLORS = [
   '#22c55e', '#3b82f6', '#a855f7', '#ec4899',
 ] as const;
 
+/** Starting colour: from the palette and clearly visible on white PDF pages and on dark blank pages. */
+export const DEFAULT_DRAW_COLOR = '#3b82f6';
+
 export const SIZES = [
   { label: 'S', value: 2 },
   { label: 'M', value: 5 },

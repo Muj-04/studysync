@@ -164,10 +164,22 @@ export function AccountSection({
     setDelLoading(true);
     const { error } = await deleteUserAccount();
     if (error) { setDelLoading(false); alert('Failed to delete account: ' + error); return; }
-    await sb.auth.signOut();
-    await clearLocalUserData();
-    router.replace('/login');
-  }, [router, sb]);
+    // The account no longer exists on the server, so only clear this browser's
+    // session (a global sign-out would call the server for a deleted user), and
+    // always leave the settings page even if local cleanup fails.
+    // Cleanup is bounded: an IndexedDB delete can wait on another open tab.
+    // A full page load then drops everything this tab still holds in memory.
+    try {
+      await Promise.race([
+        (async () => { await sb.auth.signOut({ scope: 'local' }); await clearLocalUserData(); })(),
+        new Promise(resolve => setTimeout(resolve, 3000)),
+      ]);
+    } catch (cleanupError) {
+      console.warn('[Settings] local cleanup after account deletion failed:', cleanupError);
+    } finally {
+      window.location.replace('/');
+    }
+  }, [sb]);
 
   return (
     <div>

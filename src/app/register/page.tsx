@@ -128,7 +128,7 @@ export default function RegisterPage() {
     if (displayName.length > 50) { setError('Display name must be 50 characters or fewer.'); return; }
     const handleError = validateProfileHandle(normalizedHandle);
     if (handleError) { setError(handleError); return; }
-    if (password.length < 6) { setError('Password must be at least 6 characters.'); return; }
+    if (password.length < 8) { setError('Password must be at least 8 characters.'); return; }
     const emailDomain = email.trim().toLowerCase().split('@')[1] ?? '';
     if (DISPOSABLE_DOMAINS.has(emailDomain)) {
       setError('Disposable email addresses are not allowed. Please use a real email.');
@@ -317,7 +317,7 @@ export default function RegisterPage() {
               <LockKeyhole size={17} aria-hidden="true" />
               <input
                 type={showPass ? 'text' : 'password'}
-                placeholder="Password (minimum 6 characters)"
+                placeholder="Password (minimum 8 characters)"
                 aria-label="Password"
                 autoComplete="new-password"
                 value={password}

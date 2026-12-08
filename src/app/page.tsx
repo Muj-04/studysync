@@ -1,4 +1,5 @@
 'use client';
+import { SUPPORT_EMAIL } from '@/lib/contact';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -63,8 +64,8 @@ const FEATURES = [
   },
 ] as const;
 
-const FREE_FEATURES    = ['Up to 3 documents', '30 MB voice storage', 'Basic drawing tools', 'AI (3 requests/month)'];
-const PREMIUM_FEATURES = ['Unlimited documents', '1 GB voice storage', 'All drawing tools', 'AI (300 req/month)', 'Study Rooms (5 members)', 'Friends & invites'];
+const FREE_FEATURES    = ['Up to 3 documents', '30 MB voice storage', 'All drawing & note tools', 'AI (3 requests/month)'];
+const PREMIUM_FEATURES = ['Unlimited documents', '1 GB voice storage', 'All drawing & note tools', 'AI (300 req/month)', 'Study Rooms (5 members)', 'Invite friends to rooms'];
 const PRO_FEATURES     = ['Everything in Premium', '5 GB voice storage', 'AI (1,000 req/month)', 'Study Rooms (20 members)', 'AI Flashcards & Quiz', 'Early access to features'];
 
 // ── Sub-components ────────────────────────────────────────────────────────────
@@ -498,12 +499,12 @@ export default function LandingPage() {
               Support
             </p>
             <a
-              href="mailto:support@studysync.io"
+              href={`mailto:${SUPPORT_EMAIL}`}
               style={{ fontSize: 14, color: '#a78bfa', textDecoration: 'none', transition: 'color 0.15s' }}
               onMouseOver={(e) => { e.currentTarget.style.color = '#c4b5fd'; }}
               onMouseOut={(e) => { e.currentTarget.style.color = '#a78bfa'; }}
             >
-              support@studysync.io
+              {SUPPORT_EMAIL}
             </a>
           </div>
         </div>

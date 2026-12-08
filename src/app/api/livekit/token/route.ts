@@ -76,10 +76,21 @@ async function handlePost(req: NextRequest) {
     return NextResponse.json({ error: 'Room is no longer active' }, { status: 403 });
   }
 
+  // The token must not outlive the room, and the name other members see comes
+  // from the caller's profile, not from the request (no display-name spoofing).
+  const MAX_TTL_SECONDS = 4 * 60 * 60;
+  const remaining = room.expires_at === null ? MAX_TTL_SECONDS : Math.floor((Date.parse(room.expires_at) - Date.now()) / 1000);
+  const ttlSeconds = Math.max(60, Math.min(MAX_TTL_SECONDS, remaining));
+  const { data: profile } = await admin.from('profiles').select('username, handle').eq('id', user.id).maybeSingle();
+  const displayName = (typeof profile?.username === 'string' && profile.username.trim())
+    || (typeof profile?.handle === 'string' && profile.handle.trim())
+    || 'Student';
+  void name; // accepted for older clients, no longer used
+
   const at = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
     identity,
-    name: typeof name === 'string' ? name : identity,
-    ttl: '4h',
+    name: displayName.slice(0, 128),
+    ttl: ttlSeconds,
   });
   at.addGrant({ roomJoin: true, room: roomId, canPublish: true, canSubscribe: true });
 

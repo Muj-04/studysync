@@ -1,4 +1,5 @@
 'use client';
+import { SUPPORT_EMAIL } from '@/lib/contact';
 import { useClientReady } from '@/hooks/useClientReady';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -153,7 +154,7 @@ export default function PricingPage() {
 
   const freeFeatures = FREE_FEATURE_KEYS.map((key) => t(key));
   const premiumFeatures = PREMIUM_FEATURE_KEYS.map((key) => t(key));
-  const proFeatures = PRO_FEATURE_KEYS.map((key) => key === 'price_pro_f5' ? 'AI-generated flashcards & quizzes (coming soon)' : t(key));
+  const proFeatures = PRO_FEATURE_KEYS.map((key) => t(key));
 
   return (
     <div className="pricing-shell">
@@ -198,7 +199,7 @@ export default function PricingPage() {
 
           <div className="pricing-footnote">
             <p>Prices shown in USD. Payments are processed securely through Stripe.</p>
-            <a href="mailto:support@studysync.app">Questions? Contact support <ArrowRight size={13} /></a>
+            <a href={`mailto:${SUPPORT_EMAIL}`}>Questions? Contact support <ArrowRight size={13} /></a>
           </div>
         </main>
       </div>

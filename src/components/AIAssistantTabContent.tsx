@@ -5,7 +5,7 @@ import {
   FileText, HelpCircle, Layers, Brain,
   Send, Sparkles, Loader2, ChevronRight, Languages, Lock,
 } from 'lucide-react';
-import { callAI, callAIChat } from '@/lib/gemini';
+import { callAI, callAIChat, aiErrorMessage } from '@/lib/gemini';
 import { AIUpgradeRequiredError } from '@/lib/aiAccess';
 import { useAIAccess } from '@/hooks/useAIAccess';
 import { parseFlashcards, type ParsedFlashcard } from '@/lib/parseFlashcards';
@@ -144,14 +144,15 @@ export default function AIAssistantTabContent({
       setChatMessages((prev) => [...prev, { role: 'ai', content: response.trim() }]);
     } catch (e) {
       if (e instanceof AIUpgradeRequiredError) { setLockedByServer(true); return; }
+      console.warn('[AI] request failed:', e);
       setChatMessages((prev) => [...prev, {
         role: 'ai',
-        content: `Sorry, I ran into an error: ${(e as Error).message.slice(0, 100)}`,
+        content: aiErrorMessage(e, t('ai_error_generic')),
       }]);
     } finally {
       setChatLoading(false);
     }
-  }, [chatInput, chatLoading, documentUrl, currentPdfPage, isBlankPage]);
+  }, [chatInput, chatLoading, documentUrl, currentPdfPage, isBlankPage, t]);
 
   // ── Quick action handler (same callAI pipeline as before) ──────────────────
   const handleQuickAction = useCallback(async (action: typeof QUICK_ACTIONS[number]['id'], label: string) => {
@@ -178,9 +179,10 @@ export default function AIAssistantTabContent({
         : { role: 'ai', content: response.trim() }]);
     } catch (e) {
       if (e instanceof AIUpgradeRequiredError) { setLockedByServer(true); return; }
+      console.warn('[AI] request failed:', e);
       setChatMessages((prev) => [...prev, {
         role: 'ai',
-        content: `Sorry, I ran into an error: ${(e as Error).message.slice(0, 100)}`,
+        content: aiErrorMessage(e, t('ai_error_generic')),
       }]);
     } finally {
       setChatLoading(false);
