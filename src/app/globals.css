@@ -141,6 +141,20 @@ body[data-fullscreen] .left-rail {
 }
 
 /* ── Base ──────────────────────────────────────────────────────────────────── */
+/* iPad/iPhone Safari draws a gray "tap highlight" over whatever it thinks was
+   tapped. React listens for touches at the app root, so on every pen stroke
+   the whole page could flash gray for a moment. Turn that highlight off. */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+/* Drawing surfaces: no iOS long-press menu or magnifier while writing with a
+   finger or Apple Pencil. */
+canvas {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 body {
   font-family: var(--font-body);
   color: var(--text-1);
