@@ -375,17 +375,6 @@ export default function WorkspacePage() {
   // Load per-document data from Supabase when the active document changes.
   const commitHydration = useDocumentHydrationCommit();
 
-  // On a device that hasn't opened any files yet, list the documents already in
-  // the account: their PDFs live on the device that uploaded them (#84).
-  const [cloudDocs, setCloudDocs] = useState<LibraryDocument[]>([]);
-  const needCloudDocs = documents.length === 0 && !isRestoring && Boolean(userId);
-  useEffect(() => {
-    if (!needCloudDocs) return;
-    let cancelled = false;
-    fetchLibraryDocuments().then((docs) => { if (!cancelled) setCloudDocs(docs); }).catch(() => {});
-    return () => { cancelled = true; };
-  }, [needCloudDocs]);
-
   // upsertDocument returns the canonical ID (cross-device stable). If it differs
   // from the locally-generated UUID, we remap state/localStorage and let the
   // effect re-run with the canonical ID before fetching any data.
@@ -971,6 +960,17 @@ export default function WorkspacePage() {
       handleToggleBookmark, handleInsertBlankPage, showToast,
       setLeftTool, setRightTool, setLeftPenType, setRightPenType,
       isFullscreen, exitFullscreen]);
+
+  // On a device that hasn't opened any files yet, list the documents already in
+  // the account: their PDFs live on the device that uploaded them (#84).
+  const [cloudDocs, setCloudDocs] = useState<LibraryDocument[]>([]);
+  const needCloudDocs = documents.length === 0 && !isRestoring && Boolean(userId);
+  useEffect(() => {
+    if (!needCloudDocs) return;
+    let cancelled = false;
+    fetchLibraryDocuments().then((docs) => { if (!cancelled) setCloudDocs(docs); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [needCloudDocs]);
 
   const handleFilesAdded = useCallback(async (files: File[]) => {
     const docLimit = effectivePlanLimits(userPlan, isVip).documents;
