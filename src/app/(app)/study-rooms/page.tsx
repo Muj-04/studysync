@@ -14,6 +14,7 @@ import type { ActiveRoom, ActiveRoomMember } from '@/lib/supabase/db';
 import { createClient } from '@/lib/supabase/client';
 import { effectivePlanLimits, type PlanLimits } from '@/lib/planLimits';
 import { validatePdfOrPptx } from '@/lib/fileValidation';
+import { getSignedInUser } from '@/lib/supabase/signedInUser';
 
 /**
  * Study Rooms listing/lobby page — Figma-matched.
@@ -383,7 +384,7 @@ export default function StudyRoomsPage() {
   const createFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    createClient().auth.getUser().then(async ({ data: { user } }) => {
+    getSignedInUser().then(async ({ data: { user } }) => {
       setMyUserId(user?.id ?? null);
       const profile = user ? await getProfile() : null;
       setRoomLimits(effectivePlanLimits(profile?.plan ?? 'free', profile?.isVip ?? false));

@@ -13,6 +13,7 @@ import {
 } from '@/lib/supabase/db';
 import type { CommunityPost, CommunityFeedTab } from '@/lib/supabase/db';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
+import { getSignedInUser } from '@/lib/supabase/signedInUser';
 
 /**
  * Community page — Figma-matched redesign.
@@ -871,7 +872,7 @@ export default function CommunityPage() {
 
   // Auth + follow graph
   useEffect(() => {
-    createClient().auth.getUser().then(async ({ data: { user } }) => {
+    getSignedInUser().then(async ({ data: { user } }) => {
       setMyUserId(user?.id ?? null);
       if (user?.id) {
         const ids = await getFollowingIds();

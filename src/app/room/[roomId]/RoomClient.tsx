@@ -37,6 +37,7 @@ import type { BlankPage } from '@/types';
 import { KEYS, storageGet, storageSet } from '@/lib/storage';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { useToolStrokeSize } from '@/hooks/useToolStrokeSize';
+import { getSignedInUser, loginPathForCurrentPage } from '@/lib/supabase/signedInUser';
 
 // ── Virtual page sequence ─────────────────────────────────────────────────────
 
@@ -752,9 +753,9 @@ export default function RoomClient({ roomId }: { roomId: string }) {
       if (cancelled) return;
       accessTokenRef.current = session?.access_token ?? null;
       snapshotUser.current = session?.user.id ?? null;
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user } } = await getSignedInUser(supabase);
       if (cancelled) return;
-      if (!user) { router.replace('/login'); return; }
+      if (!user) { router.replace(loginPathForCurrentPage()); return; }
 
       const profile = await getProfile();
       if (cancelled) return;

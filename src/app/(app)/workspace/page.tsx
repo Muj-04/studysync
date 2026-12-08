@@ -57,7 +57,6 @@ import { storageGet, storageSet, KEYS } from '@/lib/storage';
 import { applyPreferences } from '@/lib/preferences';
 import { PLAN_LIMITS, PLAN_LABELS, STORAGE_LABELS, nextUpgradePlan, effectivePlanLimits } from '@/lib/planLimits';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { createClient } from '@/lib/supabase/client';
 import {
   upsertDocument,
   fetchDrawings,
@@ -79,6 +78,7 @@ import { getPendingReopenFile, clearPendingReopenFile } from '@/lib/pendingReope
 import { getPdfBlob } from '@/lib/pdfStore';
 import type { BlankPage, TextNote, Bookmark } from '@/types';
 import { MAX_UNDO_HISTORY, type Tool, type PenType } from '@/lib/drawing';
+import { getSignedInUser } from '@/lib/supabase/signedInUser';
 
 // Browser preferences need a server snapshot so hydration starts consistently.
 function subscribePreferences(onChange: () => void) {
@@ -143,7 +143,7 @@ export default function WorkspacePage() {
   const [accountTourDone, setAccountTourDone] = useState<boolean | null>(null);
   const userIdRef = useRef<string | null>(null);
   useEffect(() => {
-    createClient().auth.getUser().then(async ({ data: { user } }) => {
+    getSignedInUser().then(async ({ data: { user } }) => {
       const uid = user?.id ?? null;
       userIdRef.current = uid;
       setUserId(uid);
