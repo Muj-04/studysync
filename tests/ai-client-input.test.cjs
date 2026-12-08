@@ -43,3 +43,18 @@ test('repeated chat requests bound page context and the current message independ
     assert.equal(requests.length, 5);
   });
 });
+
+test('an empty reply is reported as an error instead of an empty message', async () => {
+  const originalFetch = global.fetch, originalWindow = global.window;
+  global.window = { dispatchEvent() {} };
+  try {
+    const client = loadSource('src/lib/gemini.ts', { '@/lib/supabase/client': { createClient: () => ({ auth: { getSession: async () => ({ data: { session: { access_token: 'test' } } }) } }) } });
+    global.fetch = async () => new Response('{"result":"   "}');
+    await assert.rejects(client.callAI('summary', 'text'), /didn't send an answer/);
+    global.fetch = async () => new Response('{"error":"The AI didn\'t send an answer back. This request wasn\'t counted. Please try again.","code":"AI_EMPTY_ANSWER"}', { status: 502, statusText: 'Bad Gateway' });
+    await assert.rejects(client.callAIChat('', 'hi'), (e) => e.message === "The AI didn't send an answer back. This request wasn't counted. Please try again.");
+  } finally {
+    global.fetch = originalFetch;
+    if (originalWindow === undefined) delete global.window; else global.window = originalWindow;
+  }
+});

@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { PLAN_LIMITS, PLAN_LABELS, nextUpgradePlan, type Plan } from '@/lib/planLimits';
 import { AI_UPGRADE_REQUIRED, planHasAI } from '@/lib/aiAccess';
 import { STUDY_SYSTEM_PROMPT } from '@/lib/aiPrompts';
+import { answerText, describeEmptyAnswer, AI_EMPTY_ANSWER, AI_EMPTY_ANSWER_ERROR } from '@/lib/aiResponse';
 import type { AiReservation } from '@/lib/aiQuota';
 import { clientIp, rateLimitAllowed } from '@/lib/server/rateLimit';
 
@@ -161,7 +162,15 @@ async function handlePost(req: NextRequest) {
       messages: [{ role: 'user', content: prompt }],
     });
 
-    const result = (message.content[0] as { type: string; text: string }).text ?? '';
+    const result = answerText(message);
+    if (!result) {
+      // Nothing usable came back: give the request back and say so, instead
+      // of charging for an empty reply.
+      console.error(`[ai] empty answer for ${action}: ${describeEmptyAnswer(message)}`);
+      await refundAiRequest(admin, reservation);
+      reservation = null;
+      return NextResponse.json({ error: AI_EMPTY_ANSWER_ERROR, code: AI_EMPTY_ANSWER }, { status: 502 });
+    }
 
     // Commit quota before returning a successful response.
     await completeAiRequest(admin, reservation);
