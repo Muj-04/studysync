@@ -193,7 +193,9 @@ export default function AIAssistantTabContent({
   const handleQuickAction = useCallback(async (action: typeof QUICK_ACTIONS[number]['id'], label: string) => {
     if (!hasDocument || chatLoading) return;
     const gen = chatGenRef.current;
-    addChatMessages(gen, { id: crypto.randomUUID(), role: 'user', content: label });
+    // The chat is shared by every page of the document, so say which page
+    // this action was for (in scroll mode: the page shown in the page counter).
+    const pageLabel = currentPdfPage && !isBlankPage ? ` · ${t('ai_page_n').replace('{n}', String(currentPdfPage))}` : '';
     setChatLoading(true);
     try {
       let pageText = '';
@@ -202,6 +204,15 @@ export default function AIAssistantTabContent({
         catch { /* fall through */ }
       }
       const text = pageText || (selectedText.trim() || '');
+      if (!text) {
+        // Blank or scanned page: nothing to send, so don't call the AI and
+        // say why (retrying would never help). Not kept in the history.
+        addChatMessages(gen,
+          { id: crypto.randomUUID(), role: 'user', content: label + pageLabel, localOnly: true },
+          { id: crypto.randomUUID(), role: 'ai', content: t('ai_no_page_text'), localOnly: true });
+        return;
+      }
+      addChatMessages(gen, { id: crypto.randomUUID(), role: 'user', content: label + pageLabel });
       // callAI has narrowly-typed overloads per action; call each by name
       // so TS picks the right overload rather than passing a union.
       let response: string;
