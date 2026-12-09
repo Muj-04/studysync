@@ -1,4 +1,5 @@
 'use client';
+import { fetchLibraryDocuments, type LibraryDocument } from '@/lib/supabase/documents';
 import { useDocumentHydrationCommit } from '@/hooks/useDocumentHydrationCommit';
 import { beginDocumentHydration } from '@/lib/documentHydration';
 import { DocumentRecoveryPanel } from '@/components/DocumentRecoveryPanel';
@@ -1035,6 +1036,17 @@ export default function WorkspacePage() {
       setLeftTool, setRightTool, setLeftPenType, setRightPenType,
       isFullscreen, exitFullscreen]);
 
+  // On a device that hasn't opened any files yet, list the documents already in
+  // the account: their PDFs live on the device that uploaded them (#84).
+  const [cloudDocs, setCloudDocs] = useState<LibraryDocument[]>([]);
+  const needCloudDocs = documents.length === 0 && !isRestoring && Boolean(userId);
+  useEffect(() => {
+    if (!needCloudDocs) return;
+    let cancelled = false;
+    fetchLibraryDocuments().then((docs) => { if (!cancelled) setCloudDocs(docs); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [needCloudDocs]);
+
   const handleFilesAdded = useCallback(async (files: File[]) => {
     const docLimit = effectivePlanLimits(userPlan, isVip).documents;
     if (docLimit !== Infinity) {
@@ -1485,6 +1497,19 @@ export default function WorkspacePage() {
               Upload a PDF or PowerPoint file to get started.<br />
               Annotate, record voice notes, and add blank pages.
             </p>
+            {cloudDocs.length > 0 && (
+              <div role="note" style={{
+                textAlign: 'start', marginBottom: 22, padding: '14px 16px', borderRadius: 8,
+                background: 'var(--bg-panel)', border: '1px solid var(--border)',
+              }}>
+                <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)', margin: '0 0 6px' }}>{t('ws_reupload_title')}</p>
+                <p style={{ fontSize: 12, color: 'var(--text-2)', lineHeight: 1.55, margin: '0 0 10px' }}>{t('ws_reupload_body')}</p>
+                <ul style={{ margin: 0, paddingInlineStart: 18, fontSize: 12, color: 'var(--text-2)', lineHeight: 1.7 }}>
+                  {cloudDocs.slice(0, 5).map((doc) => <li key={doc.id}>{doc.name}</li>)}
+                  {cloudDocs.length > 5 && <li>{t('ws_reupload_more').replace('{n}', String(cloudDocs.length - 5))}</li>}
+                </ul>
+              </div>
+            )}
             {isLoading ? (
               <div style={{ display: 'flex', justifyContent: 'center' }}>
                 <div className="spinner" style={{

@@ -271,8 +271,8 @@ export default function LoginPage() {
         <div className="conflict-backdrop" role="dialog" aria-modal="true" aria-labelledby="conflict-title">
           <div className="conflict-dialog">
             <div className="conflict-icon">!</div>
-            <h3 id="conflict-title">Already logged in elsewhere</h3>
-            <p>You&apos;re signed in on another device. Continue here and sign out the other device?</p>
+            <h3 id="conflict-title">Signed in on 3 other devices</h3>
+            <p>Your plan allows 3 devices at a time. Continue here and sign out the device you used least recently?</p>
             <button className="danger-button" disabled={conflictLoading} onClick={handleKickOther}>{conflictLoading ? 'Switching device…' : 'Continue on this device'}</button>
             <button className="cancel-button" disabled={conflictLoading} onClick={handleCancelConflict}>Cancel</button>
           </div>
