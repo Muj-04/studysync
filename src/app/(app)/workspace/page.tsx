@@ -569,16 +569,7 @@ export default function WorkspacePage() {
     const version = bookmarkEditVersions.current.get(activeDocumentId) ?? 0;
     const hydration = beginDocumentHydration(userId, activeDocumentId, ['bookmarks']);
     fetchBookmarks(activeDocumentId, hydration).then((remote) => {
-      if (cancelled) return;
-      if ((bookmarkEditVersions.current.get(activeDocumentId) ?? 0) !== version) {
-        // Bookmarked while this read was loading: don't merge an older list
-        // (it could bring back a removed mark), read again instead. Without
-        // this, a bookmark made right after opening stayed "blocked" and
-        // showed as an unsaved change.
-        hydration.cancel();
-        setCloudResync(n => n + 1);
-        return;
-      }
+      if (cancelled || (bookmarkEditVersions.current.get(activeDocumentId) ?? 0) !== version) return;
       // A response started before a local edit must not restore removed marks.
       const local = storageGet<Record<string, Bookmark[]>>(KEYS.BOOKMARKS)?.[activeDocumentId] ?? [];
       const remoteIds = new Set(remote.map((b) => b.id));
