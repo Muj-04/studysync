@@ -500,6 +500,7 @@ const en = {
   room_sent_btn: 'Sent',
   room_sending_btn: 'Sending…',
   room_resend_btn: 'Resend',
+  room_invite_needs_plan: 'Needs Premium to join',
   room_manage_friends: 'Manage friends →',
 
   // ── Voice notes sheet ──
@@ -1172,6 +1173,7 @@ const ar: typeof en = {
   room_sent_btn: 'تم الإرسال',
   room_sending_btn: 'جارٍ الإرسال…',
   room_resend_btn: 'إعادة الإرسال',
+  room_invite_needs_plan: 'يحتاج Premium للانضمام',
   room_manage_friends: 'إدارة الأصدقاء ←',
 
   // ── Voice notes sheet ──

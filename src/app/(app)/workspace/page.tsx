@@ -11,6 +11,7 @@ import HelpModal from './HelpModal';
 import ShareToCommunityModal from './ShareToCommunityModal';
 import { RightPaneHeader, BlankPaneEmpty, DocPickEmpty } from './SplitPaneControls';
 import { useRouter } from 'next/navigation';
+import { usePaidPlan } from '@/hooks/usePaidPlan';
 import { useTextNotes } from '@/hooks/useTextNotes';
 import { deletePendingDocumentNotes } from '@/lib/documentLocalData';
 import { useEffect, useState, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
@@ -127,6 +128,8 @@ function buildVirtualSequence(pdfPageCount: number, blankPages: BlankPage[]): Vi
 export default function WorkspacePage() {
   useAuthGuard();
   const router = useRouter();
+  // Sharing to Community is a paid feature; Free accounts go to the plans page.
+  const paidPlan = usePaidPlan();
   useSessionGuard({ onKicked: () => { router.replace('/login?kicked=1'); } });
   const { t } = useLanguage();
 
@@ -1632,7 +1635,7 @@ export default function WorkspacePage() {
                   />
 
                   {hasDocument && (
-                    <HdrBtn onClick={() => setShareOpen(true)} title={t('ws_share')}>
+                    <HdrBtn onClick={() => { if (paidPlan === 'checking') return; if (paidPlan === 'free') router.push('/pricing?upgrade=community'); else setShareOpen(true); }} title={t('ws_share')}>
                       <Share2 size={15} />
                     </HdrBtn>
                   )}
