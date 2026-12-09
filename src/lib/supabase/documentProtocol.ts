@@ -1,5 +1,6 @@
 import { preserveDocumentBeforeRemoval } from '@/lib/documentRecovery';
 import { createClient } from './client';
+import { DOCUMENT_NOT_REGISTERED_MESSAGE } from '@/lib/documentLimit';
 
 /** Identity is persisted independently of caches so retries never acquire a new lifetime. */
 const PREFIX = 'studysync_document_generation_';
@@ -50,7 +51,7 @@ async function remoteDocument(ownerId: string, documentId: string) {
 /** An annotation write may validate a parent, but never create one implicitly. */
 export async function requireDocumentGeneration(ownerId: string, documentId: string): Promise<string> {
   const generation = await remoteDocument(ownerId, documentId);
-  if (!generation) throw new DocumentConflictError('The document is missing or has not been registered. Keep your local edits.');
+  if (!generation) throw new DocumentConflictError(DOCUMENT_NOT_REGISTERED_MESSAGE);
   return generation;
 }
 

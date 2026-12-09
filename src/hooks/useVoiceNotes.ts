@@ -7,6 +7,7 @@ import { storageGet, storageSet, KEYS } from '@/lib/storage';
 import { createClient } from '@/lib/supabase/client';
 import { fetchVoiceNotes, saveVoiceNote, deleteVoiceNote, updateVoiceNoteTitle, getStorageBytesUsed, getProfile, deleteAllVoiceNotesForDocument } from '@/lib/supabase/db';
 import { effectivePlanLimits, type Plan } from '@/lib/planLimits';
+import { isDocumentNotRegisteredError } from '@/lib/documentLimit';
 
 interface PersistedNote {
   id: string;
@@ -294,7 +295,9 @@ export function useVoiceNotes(opts?: { onStorageLimitReached?: () => void }) {
             if (mounted.current && !deletedNotes.current.has(note.id)) {
               setNotes(prev => prev.map(current => current.id === note.id ? { ...current, syncStatus: 'failed' } : current));
               retrySaves.current.set(note.id, sync);
-              alert('Could not save this recording. The audio is still available in this tab. Reconnect to retry.');
+              alert(isDocumentNotRegisteredError(error)
+                ? 'Could not save this recording because this document isn\'t saved to your account yet. The audio is still available in this tab.'
+                : 'Could not save this recording. The audio is still available in this tab. Reconnect to retry.');
             }
           }).finally(() => { pendingSaves.current.delete(note.id); });
           pendingSaves.current.set(note.id, saving);
