@@ -76,7 +76,8 @@ async function postAI(body: Record<string, unknown>): Promise<string> {
  * becomes the caller's generic message instead of raw HTTP text.
  */
 export function aiErrorMessage(error: unknown, generic: string): string {
-  const { status, detail } = (error ?? {}) as { status?: number; detail?: string };
-  if (status === 429 && typeof detail === 'string' && detail.trim()) return detail.trim();
+  const { status, detail, userFacing } = (error ?? {}) as { status?: number; detail?: string; userFacing?: boolean };
+  // Limit messages (429) and errors the app marks as written for users.
+  if ((status === 429 || userFacing === true) && typeof detail === 'string' && detail.trim()) return detail.trim();
   return generic;
 }

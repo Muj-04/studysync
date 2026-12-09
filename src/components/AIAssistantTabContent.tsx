@@ -209,7 +209,8 @@ export default function AIAssistantTabContent({
     } catch (e) {
       if (e instanceof AIUpgradeRequiredError) { setLockedByServer(true); setTranslateState('idle'); return; }
       setTranslateState('error');
-      setTranslateError((e as Error).message.slice(0, 120));
+      console.warn('[AI] translate failed:', e);
+      setTranslateError(aiErrorMessage(e, t('ai_error_generic')));
     }
   }
 
