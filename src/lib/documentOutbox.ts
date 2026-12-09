@@ -63,6 +63,8 @@ export function markDocumentCollectionEdited(owner: string, doc: string, collect
 const listeners = new Set<() => void>();
 export const subscribeDocumentOutbox = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const notify = () => { for (const listener of listeners) listener(); };
+/** Generation used for edits queued before the document's cloud generation is known. */
+export const UNKNOWN_GENERATION = 'unknown';
 function key(owner: string) { return `${prefix}${encodeURIComponent(owner)}:`; }
 function scopeKey(scope: DocumentScope) { return JSON.stringify([scope.ownerId, scope.documentId, scope.generation, scope.collection, scope.pageKey]); }
 function entryKey(entry: DocumentWrite) { return `${key(entry.ownerId)}write:${entry.writeId}`; }
@@ -124,7 +126,13 @@ export function stageDocumentWrite(scope: DocumentScope, rows: unknown[]): Docum
     // blocked writes for it. Left in place they sat at the head of the queue
     // and stopped every later save for the scope.
     for (const stale of writes) {
-      if (scopeKey(stale) !== scopeKey(scope) || stale.status !== 'blocked') continue;
+      if (stale.status !== 'blocked') continue;
+      // Also edits queued before the document was registered: they carry the
+      // placeholder generation 'unknown', so they never match the real scope
+      // and would otherwise stay blocked (and show as unsaved) for good.
+      const sameScope = scopeKey(stale) === scopeKey(scope)
+        || (stale.generation === UNKNOWN_GENERATION && scopeKey({ ...stale, generation: scope.generation }) === scopeKey(scope));
+      if (!sameScope) continue;
       storageRemove(`${entryKey(stale)}:attempt`);
       storageRemove(entryKey(stale));
     }
