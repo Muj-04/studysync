@@ -1001,7 +1001,7 @@ export default function CommunityPage() {
 
           <button
             type="button"
-            onClick={() => { if (paidPlan === 'free') router.push('/pricing?upgrade=community'); else setCreatePostOpen(true); }}
+            onClick={() => { if (paidPlan === 'checking') return; if (paidPlan === 'free') router.push('/pricing?upgrade=community'); else setCreatePostOpen(true); }}
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 7,
               height: 38, padding: '0 16px', borderRadius: 8,

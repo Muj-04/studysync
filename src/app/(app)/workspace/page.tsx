@@ -1563,7 +1563,7 @@ export default function WorkspacePage() {
                   />
 
                   {hasDocument && (
-                    <HdrBtn onClick={() => { if (paidPlan === 'free') router.push('/pricing?upgrade=community'); else setShareOpen(true); }} title={t('ws_share')}>
+                    <HdrBtn onClick={() => { if (paidPlan === 'checking') return; if (paidPlan === 'free') router.push('/pricing?upgrade=community'); else setShareOpen(true); }} title={t('ws_share')}>
                       <Share2 size={15} />
                     </HdrBtn>
                   )}
