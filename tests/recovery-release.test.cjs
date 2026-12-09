@@ -97,5 +97,5 @@ test('hooks release only after the server write resolves', () => {
   const page = fs.readFileSync('src/app/(app)/workspace/page.tsx', 'utf8');
   assert.match(page, /dbSaveBookmarks\([^)]*\)\s*\.then\(\(\) => releaseDocumentSnapshot/);
   assert.match(page, /reconcileDocumentRecovery\(userId, canonicalId, confirmedRemote, \['source'\]\)/);
-  assert.match(page, /upsertDocument\(\{[\s\S]*?\}\)\.then\(\(\) => \{ reconcileDocumentRecovery\(userIdRef\.current, docId, \{\}, \['source'\]\)/);
+  assert.match(page, /upsertDocument\(\{[\s\S]*?\}\)\.then\(\(\) => \{\s*reconcileDocumentRecovery\(userIdRef\.current, docId, \{\}, \['source'\]\)/);
 });

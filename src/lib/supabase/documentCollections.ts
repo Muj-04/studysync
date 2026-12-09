@@ -1,6 +1,6 @@
 import { createClient } from './client';
 import { assertDocumentOwner, knownDocumentGeneration, requireDocumentGeneration, DocumentConflictError } from './documentProtocol';
-import { isDocumentRecoveryOnly, acknowledgeDocumentWrite, failDocumentWrite, nextDocumentWrite, observeDocumentCollection, observeDocumentCollectionSnapshot, stageDocumentWrite, retryDocumentWrites, type DocumentScope, type DocumentWrite } from '@/lib/documentOutbox';
+import { isDocumentRecoveryOnly, acknowledgeDocumentWrite, failDocumentWrite, nextDocumentWrite, observeDocumentCollection, observeDocumentCollectionSnapshot, stageDocumentWrite, retryDocumentWrites, listDocumentWrites, UNKNOWN_GENERATION, type DocumentScope, type DocumentWrite } from '@/lib/documentOutbox';
 import { enqueueDocumentWrite } from '@/lib/persistence/documentQueue';
 
 export type DocumentCollection = 'text_notes' | 'bookmarks' | 'key_terms' | 'blank_pages' | 'flashcards' | 'drawings' | 'page_image_annotations' | 'session_state';
@@ -56,10 +56,32 @@ export async function executeDocumentWrite(entry: DocumentWrite): Promise<number
   if (!Number.isSafeInteger(revision) || revision < 0) throw new Error('Missing document write acknowledgement; retry will use the same operation ID.');
   return revision;
 }
+/**
+ * Owner for staging a write. Staging only touches this browser's outbox, so it
+ * must not need the network: a save made while offline has to be queued (and
+ * retried later), not dropped into a recovery copy. The session stored in this
+ * browser is enough here; the server identity is checked again by
+ * assertDocumentOwner() right before the write is sent.
+ */
+export async function localDocumentOwner(expectedOwner?: string): Promise<string> {
+  let sessionUser: string | null = null;
+  try {
+    const { data: { session } } = await createClient().auth.getSession();
+    sessionUser = session?.user?.id ?? null;
+  } catch { sessionUser = null; }
+  if (sessionUser) {
+    if (expectedOwner && sessionUser !== expectedOwner) throw new Error('The account changed before document synchronization finished.');
+    return sessionUser;
+  }
+  // No readable session (for example an expired token that cannot refresh while
+  // offline). The caller's owner is the account that made the edit.
+  if (expectedOwner) return expectedOwner;
+  return documentOwner();
+}
 /** Durable capture happens before queueing; retries preserve identity, payload and baseline. */
 export async function writeDocumentCollection(collection: DocumentCollection, documentId: string, rows: unknown[], pageKey: string | null = null, expectedOwner?: string): Promise<void> {
-  const ownerId = await documentOwner(expectedOwner);
-  const generation = knownDocumentGeneration(ownerId, documentId) ?? 'unknown';
+  const ownerId = await localDocumentOwner(expectedOwner);
+  const generation = knownDocumentGeneration(ownerId, documentId) ?? UNKNOWN_GENERATION;
   const scope: DocumentScope = { ownerId, documentId, generation, collection, pageKey: pageKey ?? '' };
   const observed = snapshots.get(snapshotKey(ownerId, documentId, generation, collection));
   const scopeKey = JSON.stringify([ownerId, documentId, generation, collection, scope.pageKey]);
@@ -87,9 +109,22 @@ export async function writeDocumentCollection(collection: DocumentCollection, do
     }
   });
 }
+/** Fired after a retry pass so open documents re-read the cloud and drop safety copies it now holds. */
+export const DOCUMENT_WRITES_RETRIED_EVENT = 'studysync:document-writes-retried';
+function outboxState(ownerId: string): string {
+  try { return listDocumentWrites(ownerId).map(entry => `${entry.writeId}:${entry.status}:${entry.generation}:${entry.expectedRevision}`).join('|'); }
+  catch { return 'unreadable'; }
+}
 export function retryPendingDocumentWrites(ownerId: string): Promise<void> {
+  const before = outboxState(ownerId);
   return retryDocumentWrites(ownerId, executeDocumentWrite, async () => {
     const { data: { user } } = await createClient().auth.getUser();
     return user?.id ?? null;
+  }).finally(() => {
+    // Only when the pass changed something (sent, acknowledged, failed or
+    // unblocked a write): otherwise there is nothing new to read, and opening
+    // the workspace or switching back to the tab would re-read the document.
+    if (outboxState(ownerId) === before) return;
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(DOCUMENT_WRITES_RETRIED_EVENT, { detail: { ownerId } }));
   });
 }

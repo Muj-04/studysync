@@ -73,3 +73,93 @@ test('an empty snapshot adopted after a raw edit cannot manufacture its baseline
   f.observeDocumentCollectionSnapshot(scope, {});
   assert.equal(f.stageDocumentWrite(scope,[{canvas_data:'early stroke'}]).expectedRevision,null);
 });
+
+test('a merged list edited while loading takes the read revision and replaces its blocked writes', () => {
+  const f = fixture();
+  const bm = { ownerId: 'A', documentId: 'doc', generation: 'gen', collection: 'bookmarks', pageKey: '' };
+  f.withholdDocumentCollection('A', 'doc', 'bookmarks', '');
+  f.markDocumentCollectionEdited('A', 'doc', 'bookmarks');
+  const blocked = f.stageDocumentWrite(bm, [{ id: 'local' }]);
+  assert.equal(blocked.status, 'blocked');
+  // The read finishes: snapshot known, scope admitted, but the edited scope is not observed.
+  f.observeDocumentCollectionSnapshot(bm, { '': 5 });
+  f.admitDocumentCollection('A', 'doc', 'bookmarks', '');
+  f.observeDocumentCollection(bm, 5);
+  assert.equal(f.stageDocumentWrite(bm, [{ id: 'local' }]).status, 'blocked', 'without adopting, saves stay blocked');
+  assert.equal(f.adoptMergedDocumentRevision('A', 'doc', 'bookmarks'), true);
+  const merged = f.stageDocumentWrite(bm, [{ id: 'remote' }, { id: 'local' }]);
+  assert.equal(merged.status, 'pending');
+  assert.equal(merged.expectedRevision, 5);
+  assert.deepEqual(f.listDocumentWrites('A').map(e => e.writeId), [merged.writeId], 'blocked writes are replaced');
+});
+test('adopting is refused while the scope is still loading', () => {
+  const f = fixture();
+  f.observeDocumentCollectionSnapshot({ ownerId: 'A', documentId: 'doc', generation: 'gen', collection: 'bookmarks', pageKey: '' }, { '': 2 });
+  f.withholdDocumentCollection('A', 'doc', 'bookmarks', '');
+  assert.equal(f.adoptMergedDocumentRevision('A', 'doc', 'bookmarks'), false);
+});
+test('a bookmark queued before the document was registered is replaced by the merged save', () => {
+  const f = fixture();
+  // Saved in the first moment after opening: the generation is not known yet.
+  const early = f.stageDocumentWrite({ ownerId: 'A', documentId: 'doc', generation: 'unknown', collection: 'bookmarks', pageKey: '' }, [{ id: 'local' }]);
+  assert.equal(early.status, 'blocked');
+  // Registered, read, merged and saved with the real generation.
+  const bm = { ownerId: 'A', documentId: 'doc', generation: 'gen', collection: 'bookmarks', pageKey: '' };
+  f.observeDocumentCollectionSnapshot(bm, { '': 0 });
+  assert.equal(f.adoptMergedDocumentRevision('A', 'doc', 'bookmarks'), true);
+  const merged = f.stageDocumentWrite(bm, [{ id: 'local' }]);
+  assert.equal(merged.status, 'pending');
+  assert.deepEqual(f.listDocumentWrites('A').map(e => e.writeId), [merged.writeId], 'the early blocked write is gone');
+});
+test('blocked writes of other documents, collections or pages are left alone', () => {
+  const f = fixture();
+  const other = f.stageDocumentWrite({ ownerId: 'A', documentId: 'other', generation: 'unknown', collection: 'bookmarks', pageKey: '' }, [{ id: 'x' }]);
+  const drawing = f.stageDocumentWrite({ ownerId: 'A', documentId: 'doc', generation: 'unknown', collection: 'drawings', pageKey: '1' }, [{ data: 'd' }]);
+  const bm = { ownerId: 'A', documentId: 'doc', generation: 'gen', collection: 'bookmarks', pageKey: '' };
+  f.observeDocumentCollectionSnapshot(bm, { '': 0 });
+  f.adoptMergedDocumentRevision('A', 'doc', 'bookmarks');
+  const merged = f.stageDocumentWrite(bm, [{ id: 'local' }]);
+  assert.deepEqual(new Set(f.listDocumentWrites('A').map(e => e.writeId)), new Set([other.writeId, drawing.writeId, merged.writeId]));
+});
+test('a drawing queued before registration is sent by the next retry, without editing the page again', async () => {
+  const f = fixture();
+  // Stroke on page 1 in the first second: generation not known yet.
+  const early = f.stageDocumentWrite({ ownerId: 'A', documentId: 'doc', generation: 'unknown', collection: 'drawings', pageKey: '1' }, [{ data: 'stroke' }]);
+  assert.equal(early.status, 'blocked');
+  // The document is registered and read: drawings exist on no page yet.
+  f.observeDocumentCollectionSnapshot({ ownerId: 'A', documentId: 'doc', generation: 'gen', collection: 'drawings', pageKey: '' }, {});
+  const sent = [];
+  await f.retryDocumentWrites('A', async (entry) => { sent.push(entry); return 1; }, async () => 'A');
+  assert.equal(sent.length, 1, 'sent once');
+  assert.equal(sent[0].generation, 'gen');
+  assert.equal(sent[0].expectedRevision, 0);
+  assert.deepEqual(sent[0].rows, [{ data: 'stroke' }]);
+  assert.deepEqual(f.listDocumentWrites('A'), [], 'nothing left queued');
+  // A second pass has nothing to do.
+  await f.retryDocumentWrites('A', async (entry) => { sent.push(entry); return 2; }, async () => 'A');
+  assert.equal(sent.length, 1);
+});
+test('only the newest pre-registration write per page is kept, and a page the server already has becomes a conflict', async () => {
+  const f = fixture();
+  const s = (page) => ({ ownerId: 'A', documentId: 'doc', generation: 'unknown', collection: 'drawings', pageKey: page });
+  f.stageDocumentWrite(s('1'), [{ data: 'old' }]);
+  f.stageDocumentWrite(s('1'), [{ data: 'new' }]);
+  f.stageDocumentWrite(s('2'), [{ data: 'p2' }]);
+  // Another device already saved page 2.
+  f.observeDocumentCollectionSnapshot({ ownerId: 'A', documentId: 'doc', generation: 'gen', collection: 'drawings', pageKey: '' }, { '2': 4 });
+  const sent = [];
+  await f.retryDocumentWrites('A', async (entry) => { sent.push(entry); return 1; }, async () => 'A');
+  assert.deepEqual(sent.map(e => [e.pageKey, e.rows[0].data]), [['1', 'new']]);
+  const left = f.listDocumentWrites('A');
+  assert.equal(left.length, 1);
+  assert.equal(left[0].pageKey, '2');
+  assert.equal(left[0].status, 'conflict', 'never overwrites newer work silently');
+});
+test('pre-registration writes wait while the collection has not been read yet', async () => {
+  const f = fixture();
+  f.stageDocumentWrite({ ownerId: 'A', documentId: 'doc', generation: 'unknown', collection: 'text_notes', pageKey: '1' }, [{ c: 'x' }]);
+  const sent = [];
+  await f.retryDocumentWrites('A', async (entry) => { sent.push(entry); return 1; }, async () => 'A');
+  assert.equal(sent.length, 0);
+  assert.equal(f.listDocumentWrites('A')[0].status, 'blocked');
+});
