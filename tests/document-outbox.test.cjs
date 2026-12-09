@@ -98,3 +98,26 @@ test('adopting is refused while the scope is still loading', () => {
   f.withholdDocumentCollection('A', 'doc', 'bookmarks', '');
   assert.equal(f.adoptMergedDocumentRevision('A', 'doc', 'bookmarks'), false);
 });
+test('a bookmark queued before the document was registered is replaced by the merged save', () => {
+  const f = fixture();
+  // Saved in the first moment after opening: the generation is not known yet.
+  const early = f.stageDocumentWrite({ ownerId: 'A', documentId: 'doc', generation: 'unknown', collection: 'bookmarks', pageKey: '' }, [{ id: 'local' }]);
+  assert.equal(early.status, 'blocked');
+  // Registered, read, merged and saved with the real generation.
+  const bm = { ownerId: 'A', documentId: 'doc', generation: 'gen', collection: 'bookmarks', pageKey: '' };
+  f.observeDocumentCollectionSnapshot(bm, { '': 0 });
+  assert.equal(f.adoptMergedDocumentRevision('A', 'doc', 'bookmarks'), true);
+  const merged = f.stageDocumentWrite(bm, [{ id: 'local' }]);
+  assert.equal(merged.status, 'pending');
+  assert.deepEqual(f.listDocumentWrites('A').map(e => e.writeId), [merged.writeId], 'the early blocked write is gone');
+});
+test('blocked writes of other documents, collections or pages are left alone', () => {
+  const f = fixture();
+  const other = f.stageDocumentWrite({ ownerId: 'A', documentId: 'other', generation: 'unknown', collection: 'bookmarks', pageKey: '' }, [{ id: 'x' }]);
+  const drawing = f.stageDocumentWrite({ ownerId: 'A', documentId: 'doc', generation: 'unknown', collection: 'drawings', pageKey: '1' }, [{ data: 'd' }]);
+  const bm = { ownerId: 'A', documentId: 'doc', generation: 'gen', collection: 'bookmarks', pageKey: '' };
+  f.observeDocumentCollectionSnapshot(bm, { '': 0 });
+  f.adoptMergedDocumentRevision('A', 'doc', 'bookmarks');
+  const merged = f.stageDocumentWrite(bm, [{ id: 'local' }]);
+  assert.deepEqual(new Set(f.listDocumentWrites('A').map(e => e.writeId)), new Set([other.writeId, drawing.writeId, merged.writeId]));
+});

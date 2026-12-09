@@ -1,6 +1,6 @@
 import { createClient } from './client';
 import { assertDocumentOwner, knownDocumentGeneration, requireDocumentGeneration, DocumentConflictError } from './documentProtocol';
-import { isDocumentRecoveryOnly, acknowledgeDocumentWrite, failDocumentWrite, nextDocumentWrite, observeDocumentCollection, observeDocumentCollectionSnapshot, stageDocumentWrite, retryDocumentWrites, type DocumentScope, type DocumentWrite } from '@/lib/documentOutbox';
+import { isDocumentRecoveryOnly, acknowledgeDocumentWrite, failDocumentWrite, nextDocumentWrite, observeDocumentCollection, observeDocumentCollectionSnapshot, stageDocumentWrite, retryDocumentWrites, UNKNOWN_GENERATION, type DocumentScope, type DocumentWrite } from '@/lib/documentOutbox';
 import { enqueueDocumentWrite } from '@/lib/persistence/documentQueue';
 
 export type DocumentCollection = 'text_notes' | 'bookmarks' | 'key_terms' | 'blank_pages' | 'flashcards' | 'drawings' | 'page_image_annotations' | 'session_state';
@@ -81,7 +81,7 @@ export async function localDocumentOwner(expectedOwner?: string): Promise<string
 /** Durable capture happens before queueing; retries preserve identity, payload and baseline. */
 export async function writeDocumentCollection(collection: DocumentCollection, documentId: string, rows: unknown[], pageKey: string | null = null, expectedOwner?: string): Promise<void> {
   const ownerId = await localDocumentOwner(expectedOwner);
-  const generation = knownDocumentGeneration(ownerId, documentId) ?? 'unknown';
+  const generation = knownDocumentGeneration(ownerId, documentId) ?? UNKNOWN_GENERATION;
   const scope: DocumentScope = { ownerId, documentId, generation, collection, pageKey: pageKey ?? '' };
   const observed = snapshots.get(snapshotKey(ownerId, documentId, generation, collection));
   const scopeKey = JSON.stringify([ownerId, documentId, generation, collection, scope.pageKey]);
