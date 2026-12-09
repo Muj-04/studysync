@@ -61,7 +61,8 @@ async function postAI(body: Record<string, unknown>): Promise<string> {
       code = parsed.code;
     } catch { /* keep the raw text */ }
     if (code === AI_UPGRADE_REQUIRED) throw new AIUpgradeRequiredError(detail);
-    if (code === AI_EMPTY_ANSWER) throw new Error(detail);
+    // Written for users: shown as is (see aiErrorMessage).
+    if (code === AI_EMPTY_ANSWER) throw Object.assign(new Error(detail), { status: res.status, detail, userFacing: true });
     const status = res.statusText ? `${res.status} ${res.statusText}` : `${res.status}`;
     throw new Error(detail ? `${status}: ${detail}` : `AI request failed (${status})`);
   }
@@ -71,6 +72,6 @@ async function postAI(body: Record<string, unknown>): Promise<string> {
   window.dispatchEvent(new Event('studysync:ai-usage'));
   const result = typeof parsed.result === 'string' ? parsed.result : '';
   // Never show an empty bubble: an empty reply is reported as an error.
-  if (!result.trim()) throw new Error(AI_EMPTY_ANSWER_ERROR);
+  if (!result.trim()) throw Object.assign(new Error(AI_EMPTY_ANSWER_ERROR), { detail: AI_EMPTY_ANSWER_ERROR, userFacing: true });
   return result;
 }
