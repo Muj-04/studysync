@@ -1026,7 +1026,14 @@ export default function WorkspacePage() {
             name: f.name.replace(/\.(pdf|pptx)$/i, ''),
             type: f.name.toLowerCase().endsWith('.pptx') ? 'pptx' : 'pdf',
             pageCount,
-          }).then(() => { reconcileDocumentRecovery(userIdRef.current, docId, {}, ['source']); })
+          }).then(() => {
+            reconcileDocumentRecovery(userIdRef.current, docId, {}, ['source']);
+            // The first reads of a new document run before it is registered and
+            // find nothing, so edits made meanwhile (e.g. a bookmark right after
+            // opening) were queued as "blocked" with no cloud revision. Read the
+            // document again now that it exists so they are sent.
+            setCloudResync(n => n + 1);
+          })
             .catch(error => showToast(error instanceof Error ? error.message : 'Document registration failed; source retained locally.'));
         }
       }
