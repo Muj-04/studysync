@@ -1,4 +1,6 @@
 'use client';
+import { useLanguage } from '@/contexts/LanguageContext';
+import type { TranslationKey } from '@/lib/i18n';
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { usePaidPlan } from '@/hooks/usePaidPlan';
@@ -31,17 +33,17 @@ import { useAuthGuard } from '@/hooks/useAuthGuard';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function timeAgo(iso: string): string {
+function timeAgo(iso: string, t: (key: TranslationKey) => string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const s = Math.floor(diff / 1000);
-  if (s < 60) return 'just now';
+  if (s < 60) return t('cm_just_now');
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return t('cm_m_ago').replace('{n}', String(m));
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
+  if (h < 24) return t('cm_h_ago').replace('{n}', String(h));
   const d = Math.floor(h / 24);
-  if (d < 30) return `${d}d ago`;
-  return `${Math.floor(d / 30)}mo ago`;
+  if (d < 30) return t('cm_d_ago').replace('{n}', String(d));
+  return t('cm_mo_ago').replace('{n}', String(Math.floor(d / 30)));
 }
 
 // Hash-based tag color (mirrors Library so the same tag always gets the
@@ -127,6 +129,7 @@ function CommentSection({
   onAddComment: (postId: string, content: string) => Promise<void>;
   onDeleteComment: (postId: string, commentId: string) => Promise<void>;
 }) {
+  const { t } = useLanguage();
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -159,13 +162,13 @@ function CommentSection({
                     {c.username ?? 'User'}
                   </span>
                   <span style={{ fontSize: 11, color: 'var(--text-3)' }}>
-                    {timeAgo(c.createdAt)}
+                    {timeAgo(c.createdAt, t)}
                   </span>
                   {myUserId === c.userId && (
                     <button
                       onClick={() => onDeleteComment(post.id, c.id)}
-                      title="Delete comment"
-                      aria-label="Delete comment"
+                      title={t('cm_delete_comment')}
+                      aria-label={t('cm_delete_comment')}
                       style={{
                         marginLeft: 'auto',
                         background: 'none', border: 'none', cursor: 'pointer',
@@ -196,7 +199,7 @@ function CommentSection({
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit(); } }}
-            placeholder="Write a comment…"
+            placeholder={t('cm_write_comment')}
             disabled={submitting}
             style={{
               flex: 1, height: 32, padding: '0 12px',
@@ -209,7 +212,7 @@ function CommentSection({
           <button
             onClick={handleSubmit}
             disabled={!text.trim() || submitting}
-            aria-label="Post comment"
+            aria-label={t('cm_post_comment')}
             style={{
               width: 32, height: 32, borderRadius: 8,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -242,6 +245,7 @@ function PostCard({
   onDelete: (id: string) => void;
   onFollowToggle: (userId: string, isFollowing: boolean) => void;
 }) {
+  const { t } = useLanguage();
   const [showComments, setShowComments] = useState(false);
   const [showAttachment, setShowAttachment] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -264,8 +268,8 @@ function PostCard({
 
   const handleShare = async () => {
     const result = await sharePost(post);
-    if (result === 'copied') setShareMsg('Link copied to clipboard');
-    else if (result === 'failed') setShareMsg('Couldn’t share');
+    if (result === 'copied') setShareMsg(t('cm_link_copied'));
+    else if (result === 'failed') setShareMsg(t('cm_share_failed'));
     // 'shared' = native sheet completed; no inline message needed
     if (result === 'copied' || result === 'failed') {
       setTimeout(() => setShareMsg(null), 2000);
@@ -298,7 +302,7 @@ function PostCard({
             {post.username ?? 'User'}
           </a>
           <p style={{ margin: '1px 0 0', fontSize: 11.5, color: 'var(--text-3)' }}>
-            {timeAgo(post.createdAt)}
+            {timeAgo(post.createdAt, t)}
           </p>
         </div>
 
@@ -307,8 +311,8 @@ function PostCard({
           <div ref={menuRef} style={{ position: 'relative' }}>
             <button
               onClick={() => setMenuOpen((v) => !v)}
-              title="More"
-              aria-label="More actions"
+              title={t('cm_more')}
+              aria-label={t('cm_more_actions')}
               style={{
                 width: 30, height: 30, borderRadius: 6,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -347,7 +351,7 @@ function PostCard({
                     onMouseOut={(e)  => { (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
                   >
                     {isFollowing ? <UserMinus size={13} /> : <UserPlus size={13} />}
-                    {isFollowing ? 'Unfollow' : 'Follow'}
+                    {isFollowing ? t('cm_unfollow') : t('cm_follow')}
                   </button>
                 )}
                 {isOwn && (
@@ -365,7 +369,7 @@ function PostCard({
                     onMouseOut={(e)  => { (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
                   >
                     <Trash2 size={13} />
-                    Delete post
+                    {t('cm_delete_post')}
                   </button>
                 )}
               </div>
@@ -445,7 +449,7 @@ function PostCard({
                 margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--text-1)',
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>
-                {post.title || 'Attachment'}
+                {post.title || t('cm_attachment')}
               </p>
               <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--text-3)' }}>
                 {post.pages.length} page{post.pages.length === 1 ? '' : 's'}
@@ -474,7 +478,7 @@ function PostCard({
                     </p>
                   ))}
                   {page.canvasData && (
-                    <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-3)' }}>Drawing attached</p>
+                    <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-3)' }}>{t('cm_drawing_attached')}</p>
                   )}
                 </div>
               ))}
@@ -507,7 +511,7 @@ function PostCard({
           active={showComments}
           activeColor="var(--accent)"
           onClick={() => setShowComments((v) => !v)}
-          title="Comments"
+          title={t('cm_comments')}
         >
           <MessageCircle size={15} />
           {post.comments.length > 0 && <span>{post.comments.length}</span>}
@@ -515,7 +519,7 @@ function PostCard({
 
         <FooterBtn
           onClick={handleShare}
-          title="Share"
+          title={t('cm_share')}
         >
           <Share2 size={14} />
           {shareMsg && (
@@ -528,8 +532,8 @@ function PostCard({
         {myUserId && (
           <button
             onClick={() => onSave(post.id)}
-            title={isSaved ? 'Remove bookmark' : 'Save post'}
-            aria-label={isSaved ? 'Remove bookmark' : 'Save post'}
+            title={isSaved ? t('cm_remove_bookmark') : t('cm_save_post')}
+            aria-label={isSaved ? t('cm_remove_bookmark') : t('cm_save_post')}
             style={{
               marginLeft: 'auto',
               background: 'none', border: 'none', cursor: 'pointer',
@@ -599,6 +603,7 @@ function CreatePostModal({ onClose, onPosted }: {
   onClose: () => void;
   onPosted: () => void;
 }) {
+  const { t } = useLanguage();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [tagInput, setTagInput] = useState('');
@@ -637,7 +642,7 @@ function CreatePostModal({ onClose, onPosted }: {
     });
 
     if (!postId) {
-      setError('The post could not be created. Please try again.');
+      setError(t('cm_err_create'));
       setPosting(false);
       return;
     }
@@ -674,9 +679,9 @@ function CreatePostModal({ onClose, onPosted }: {
         {posted ? (
           <div style={{ textAlign: 'center', padding: '32px 12px' }}>
             <CheckCircle2 size={38} style={{ color: 'var(--green)', marginBottom: 12 }} />
-            <h2 style={{ margin: '0 0 5px', fontSize: 18 }}>Post published</h2>
+            <h2 style={{ margin: '0 0 5px', fontSize: 18 }}>{t('cm_published')}</h2>
             <p style={{ margin: 0, color: 'var(--text-2)', fontSize: 13 }}>
-              Your post is now visible in the community.
+              {t('cm_published_body')}
             </p>
           </div>
         ) : (
@@ -684,17 +689,17 @@ function CreatePostModal({ onClose, onPosted }: {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 18 }}>
               <div>
                 <h2 id="create-post-title" style={{ margin: 0, fontSize: 18, color: 'var(--text-1)' }}>
-                  Create a post
+                  {t('cm_create_title')}
                 </h2>
                 <p style={{ margin: '4px 0 0', color: 'var(--text-2)', fontSize: 12.5 }}>
-                  Share a question, idea, or study tip with the community.
+                  {t('cm_create_sub')}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 disabled={posting}
-                aria-label="Close create post dialog"
+                aria-label={t('cm_close_dialog')}
                 style={{
                   display: 'flex', padding: 6, border: 0, borderRadius: 7,
                   background: 'transparent', color: 'var(--text-3)', cursor: 'pointer',
@@ -706,14 +711,14 @@ function CreatePostModal({ onClose, onPosted }: {
 
             <label style={{ display: 'block', marginBottom: 13 }}>
               <span style={{ display: 'block', marginBottom: 6, fontSize: 12.5, fontWeight: 600, color: 'var(--text-2)' }}>
-                Title
+                {t('cm_title_label')}
               </span>
               <input
                 autoFocus
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 maxLength={200}
-                placeholder="What would you like to share?"
+                placeholder={t('cm_title_ph')}
                 style={{
                   width: '100%', height: 40, boxSizing: 'border-box', padding: '0 11px',
                   border: '1px solid var(--border)', borderRadius: 8,
@@ -725,14 +730,14 @@ function CreatePostModal({ onClose, onPosted }: {
 
             <label style={{ display: 'block', marginBottom: 13 }}>
               <span style={{ display: 'block', marginBottom: 6, fontSize: 12.5, fontWeight: 600, color: 'var(--text-2)' }}>
-                Description
+                {t('cm_desc_label')}
               </span>
               <textarea
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
                 maxLength={2000}
                 rows={5}
-                placeholder="Add details to your post..."
+                placeholder={t('cm_desc_ph')}
                 style={{
                   width: '100%', boxSizing: 'border-box', padding: '10px 11px', resize: 'vertical',
                   border: '1px solid var(--border)', borderRadius: 8,
@@ -744,7 +749,7 @@ function CreatePostModal({ onClose, onPosted }: {
 
             <div style={{ marginBottom: 16 }}>
               <span style={{ display: 'block', marginBottom: 6, fontSize: 12.5, fontWeight: 600, color: 'var(--text-2)' }}>
-                Tags <span style={{ color: 'var(--text-3)', fontWeight: 400 }}>(optional)</span>
+                {t('cm_tags')} <span style={{ color: 'var(--text-3)', fontWeight: 400 }}>{t('cm_optional')}</span>
               </span>
               {tags.length > 0 && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
@@ -779,7 +784,7 @@ function CreatePostModal({ onClose, onPosted }: {
                     }
                   }}
                   disabled={tags.length >= 5}
-                  placeholder={tags.length >= 5 ? 'Maximum 5 tags' : 'Add a tag'}
+                  placeholder={tags.length >= 5 ? t('cm_max_tags') : t('cm_add_tag')}
                   maxLength={50}
                   style={{
                     flex: 1, minWidth: 0, height: 36, padding: '0 10px',
@@ -799,7 +804,7 @@ function CreatePostModal({ onClose, onPosted }: {
                     cursor: tagInput.trim() && tags.length < 5 ? 'pointer' : 'default',
                   }}
                 >
-                  Add
+                  {t('cm_add')}
                 </button>
               </div>
             </div>
@@ -821,7 +826,7 @@ function CreatePostModal({ onClose, onPosted }: {
                   color: 'var(--text-2)', font: 'inherit', fontSize: 13, cursor: 'pointer',
                 }}
               >
-                Cancel
+                {t('cm_cancel')}
               </button>
               <button
                 type="submit"
@@ -834,7 +839,7 @@ function CreatePostModal({ onClose, onPosted }: {
                   cursor: title.trim() && !posting ? 'pointer' : 'default',
                 }}
               >
-                {posting ? 'Publishing...' : 'Publish post'}
+                {posting ? t('cm_publishing') : t('cm_publish')}
               </button>
             </div>
           </form>
@@ -847,14 +852,15 @@ function CreatePostModal({ onClose, onPosted }: {
 const SAVED_POSTS_KEY = 'community_saved_posts';
 
 type Tab = 'trending' | 'following' | 'recent';
-const TABS: ReadonlyArray<{ id: Tab; label: string; icon: React.ElementType; serverTab: CommunityFeedTab }> = [
-  { id: 'trending',  label: 'Trending',  icon: Flame,         serverTab: 'trending' },
-  { id: 'following', label: 'Following', icon: Users,         serverTab: 'following' },
-  { id: 'recent',    label: 'Recent',    icon: Clock,         serverTab: 'latest' },
+const TABS: ReadonlyArray<{ id: Tab; label: TranslationKey; icon: React.ElementType; serverTab: CommunityFeedTab }> = [
+  { id: 'trending',  label: 'cm_tab_trending',  icon: Flame,         serverTab: 'trending' },
+  { id: 'following', label: 'cm_tab_following', icon: Users,         serverTab: 'following' },
+  { id: 'recent',    label: 'cm_tab_recent',    icon: Clock,         serverTab: 'latest' },
 ];
 // ── Main page ────────────────────────────────────────────────────────────────
 
 export default function CommunityPage() {
+  const { t } = useLanguage();
   useAuthGuard();
   const router = useRouter();
   // Free accounts can read the feed; posting is a paid feature (pricing page).
@@ -955,18 +961,18 @@ export default function CommunityPage() {
 
   const emptyCopy = useMemo(() => {
     if (tab === 'following') return {
-      title: 'No posts from people you follow',
-      body:  'Follow students to see their study notes here.',
+      title: t('cm_empty_following_title'),
+      body:  t('cm_empty_following_body'),
     };
     if (tab === 'trending') return {
-      title: 'No trending posts this week',
-      body:  'Be the first to share — try Create Post.',
+      title: t('cm_empty_trending_title'),
+      body:  t('cm_empty_trending_body'),
     };
     return {
-      title: 'No posts yet',
-      body:  'Be the first to share notes with the community.',
+      title: t('cm_empty_title'),
+      body:  t('cm_empty_body'),
     };
-  }, [tab]);
+  }, [tab, t]);
 
   return (
     <div style={{
@@ -989,13 +995,13 @@ export default function CommunityPage() {
               margin: 0, fontSize: 26, fontWeight: 700, letterSpacing: '-0.02em',
               color: 'var(--text-1)',
             }}>
-              Community
+              {t('cm_title')}
             </h1>
             <p style={{
               margin: '4px 0 0', fontSize: 13.5, color: 'var(--text-2)',
               lineHeight: 1.5, maxWidth: 520,
             }}>
-              Discover notes, flashcards, and study guides from students worldwide.
+              {t('cm_subtitle')}
             </p>
           </div>
 
@@ -1015,7 +1021,7 @@ export default function CommunityPage() {
             onMouseOver={(e) => { e.currentTarget.style.background = 'var(--accent-hover)'; }}
             onMouseOut={(e)  => { e.currentTarget.style.background = 'var(--accent)'; }}
           >
-            <PenLine size={14} /> Create Post
+            <PenLine size={14} /> {t('cm_create_post')}
           </button>
         </div>
 
@@ -1047,7 +1053,7 @@ export default function CommunityPage() {
                 onMouseOut={(e)  => { if (!active) (e.currentTarget as HTMLElement).style.color = 'var(--text-2)'; }}
               >
                 <Icon size={13} />
-                {label}
+                {t(label)}
                 <span
                   aria-hidden
                   style={{

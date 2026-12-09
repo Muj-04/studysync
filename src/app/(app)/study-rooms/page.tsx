@@ -1,4 +1,6 @@
 'use client';
+import { useLanguage } from '@/contexts/LanguageContext';
+import type { TranslationKey } from '@/lib/i18n';
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -76,19 +78,19 @@ function isLive(r: ActiveRoom): boolean {
 }
 
 // Display name for the host on a card.
-function hostLabel(room: ActiveRoom, myUserId: string | null): string {
-  if (myUserId && room.hostUserId === myUserId) return 'Hosted by you';
-  return `Hosted by ${room.host?.username ?? 'Unknown'}`;
+function hostLabel(room: ActiveRoom, myUserId: string | null, t: (key: TranslationKey) => string): string {
+  if (myUserId && room.hostUserId === myUserId) return t('sr_hosted_by_you');
+  return t('sr_hosted_by').replace('{name}', room.host?.username ?? t('sr_unknown'));
 }
 
 // ── Tabs ─────────────────────────────────────────────────────────────────────
 
 type Tab = 'all' | 'subjects' | 'silent' | 'friends';
-const TABS: ReadonlyArray<{ id: Tab; label: string; icon: React.ElementType }> = [
-  { id: 'all',      label: 'My Rooms',       icon: Users      },
-  { id: 'subjects', label: 'My Subjects',    icon: BookOpen   },
-  { id: 'silent',   label: 'Silent Study',   icon: Headphones },
-  { id: 'friends',  label: 'Friends Active', icon: UserCheck  },
+const TABS: ReadonlyArray<{ id: Tab; label: TranslationKey; icon: React.ElementType }> = [
+  { id: 'all',      label: 'sr_tab_all',       icon: Users      },
+  { id: 'subjects', label: 'sr_tab_subjects',    icon: BookOpen   },
+  { id: 'silent',   label: 'sr_tab_silent',   icon: Headphones },
+  { id: 'friends',  label: 'sr_tab_friends', icon: UserCheck  },
 ];
 
 // ── Avatar ───────────────────────────────────────────────────────────────────
@@ -126,6 +128,7 @@ function RoomCard({
   onCopyLink: (roomId: string) => void;
   onClose: (roomId: string) => void;
 }) {
+  const { t } = useLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -183,7 +186,7 @@ function RoomCard({
               boxShadow: '0 0 0 0 rgba(239,68,68, 0.6)',
               animation: 'live-pulse 1.6s ease-in-out infinite',
             }} />
-            LIVE
+            {t('sr_live')}
           </div>
         )}
         {!live && <div />}
@@ -193,8 +196,8 @@ function RoomCard({
           <div ref={menuRef} style={{ position: 'relative' }}>
             <button
               onClick={() => setMenuOpen((v) => !v)}
-              title="More"
-              aria-label="More actions"
+              title={t('sr_more')}
+              aria-label={t('sr_more_actions')}
               style={{
                 width: 28, height: 28, borderRadius: 6,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -232,7 +235,7 @@ function RoomCard({
                   onMouseOut={(e)  => { (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
                 >
                   <Link2 size={13} />
-                  Copy invite link
+                  {t('sr_copy_invite')}
                 </button>
                 <button
                   onClick={() => { setMenuOpen(false); onClose(room.id); }}
@@ -248,7 +251,7 @@ function RoomCard({
                   onMouseOut={(e)  => { (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
                 >
                   <Trash2 size={13} />
-                  Close room
+                  {t('sr_close_room')}
                 </button>
               </div>
             )}
@@ -280,7 +283,7 @@ function RoomCard({
           margin: '1px 0 0', fontSize: 11.5, color: 'var(--text-3)',
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>
-          {hostLabel(room, myUserId)}
+          {hostLabel(room, myUserId, t)}
         </p>
 
         {/* Spacer to push footer down */}
@@ -330,12 +333,12 @@ function RoomCard({
                 fontSize: 11.5, fontWeight: 500,
                 color: joinDenied ? 'var(--red)' : 'var(--text-3)',
               }}>
-                {joinDenied ? 'Invite required' : 'Link copied'}
+                {joinDenied ? t('sr_invite_required') : t('sr_link_copied')}
               </span>
             )}
             <button
               onClick={() => onJoin(room)}
-              title={joinable ? 'Join room' : 'Invite required to join'}
+              title={joinable ? t('sr_join_room') : t('sr_invite_required_join')}
               style={{
                 height: 32, padding: '0 16px', borderRadius: 8,
                 background: joinable ? 'var(--accent)' : 'var(--bg-active)',
@@ -348,7 +351,7 @@ function RoomCard({
               onMouseOver={(e) => { if (joinable) e.currentTarget.style.background = 'var(--accent-hover)'; }}
               onMouseOut={(e)  => { if (joinable) e.currentTarget.style.background = 'var(--accent)'; }}
             >
-              Join
+              {t('sr_join')}
             </button>
           </div>
         </div>
@@ -360,6 +363,7 @@ function RoomCard({
 // ── Main page ────────────────────────────────────────────────────────────────
 
 export default function StudyRoomsPage() {
+  const { t } = useLanguage();
   useAuthGuard();
   const router = useRouter();
 
@@ -435,17 +439,17 @@ export default function StudyRoomsPage() {
     setCreateError(null);
     if (!file.name.toLowerCase().endsWith('.pdf')) {
       setCreateFile(null);
-      setCreateError('Study Rooms currently support PDF files only.');
+      setCreateError(t('sr_err_pdf_only'));
       return;
     }
     const validation = await validatePdfOrPptx(file);
     if (!validation.valid) {
       setCreateFile(null);
-      setCreateError(validation.error ?? 'Please select a valid PDF.');
+      setCreateError(validation.error ?? t('sr_err_valid_pdf'));
       return;
     }
     setCreateFile(file);
-  }, [createBusy]);
+  }, [createBusy, t]);
 
   const handleCreateRoom = useCallback(async () => {
     if (!createFile || !roomLimits?.canCreateRooms || createBusy) return;
@@ -453,24 +457,24 @@ export default function StudyRoomsPage() {
     setCreateError(null);
 
     const roomId = crypto.randomUUID();
-    const documentName = createFile.name.replace(/\.pdf$/i, '').trim() || 'Study document';
+    const documentName = createFile.name.replace(/\.pdf$/i, '').trim() || t('sr_default_doc');
     let pdfPath: string | null = null;
     try {
       pdfPath = await uploadRoomPdf(roomId, createFile, documentName);
-      if (!pdfPath) throw new Error('The PDF could not be uploaded. Please try again.');
+      if (!pdfPath) throw new Error(t('sr_err_upload'));
 
       const created = await createRoom(roomId, documentName, pdfPath, roomLimits.maxRoomMembers);
       if (!created) {
         await createClient().storage.from('pdfs').remove([pdfPath]);
-        throw new Error('The room could not be created. Please try again.');
+        throw new Error(t('sr_err_create_retry'));
       }
 
       router.push(`/room/${roomId}`);
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : 'The room could not be created.');
+      setCreateError(error instanceof Error ? error.message : t('sr_err_create'));
       setCreateBusy(false);
     }
-  }, [createBusy, createFile, roomLimits, router]);
+  }, [createBusy, createFile, roomLimits, router, t]);
 
   // Filter pipeline: tab → search
   const filtered = useMemo(() => {
@@ -498,26 +502,26 @@ export default function StudyRoomsPage() {
 
   const emptyCopy = useMemo(() => {
     if (search.trim()) return {
-      title: `No rooms match "${search.trim()}"`,
-      body: 'Try a different search.',
+      title: t('sr_empty_search_title').replace('{q}', search.trim()),
+      body: t('sr_empty_search_body'),
     };
     if (tab === 'subjects') return {
-      title: 'You haven’t joined a room',
-      body: 'Rooms you create or get invited to will show here.',
+      title: t('sr_empty_subjects_title'),
+      body: t('sr_empty_subjects_body'),
     };
     if (tab === 'silent') return {
-      title: 'No silent-study rooms yet',
-      body: 'Rooms whose name mentions silent, focus, quiet, or pomodoro show here.',
+      title: t('sr_empty_silent_title'),
+      body: t('sr_empty_silent_body'),
     };
     if (tab === 'friends') return {
-      title: 'No friends are in a room',
-      body: 'When friends host or join a room, you’ll see it here.',
+      title: t('sr_empty_friends_title'),
+      body: t('sr_empty_friends_body'),
     };
     return {
-      title: 'No active rooms',
-      body: 'Be the first to start one — click + New Room.',
+      title: t('sr_empty_title'),
+      body: t('sr_empty_body'),
     };
-  }, [tab, search]);
+  }, [tab, search, t]);
 
   return (
     <div style={{
@@ -559,20 +563,20 @@ export default function StudyRoomsPage() {
               }}>
                 <Video size={18} strokeWidth={2} />
               </span>
-              Study Rooms
+              {t('sr_title')}
             </h1>
             <p style={{
               margin: '6px 0 0', fontSize: 13.5, color: 'var(--text-2)',
               lineHeight: 1.5, maxWidth: 560,
             }}>
-              Join live virtual study sessions or create your own room to collaborate.
+              {t('sr_subtitle')}
             </p>
             <p style={{
               margin: '5px 0 0', fontSize: 11.5, color: 'var(--text-3)',
               lineHeight: 1.4, display: 'flex', alignItems: 'center', gap: 5,
             }}>
               <Lock size={11} strokeWidth={2} aria-hidden />
-              Only rooms you host, have joined, or were invited to are visible here.
+              {t('sr_visibility_note')}
             </p>
           </div>
 
@@ -585,8 +589,8 @@ export default function StudyRoomsPage() {
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search rooms..."
-                aria-label="Search rooms"
+                placeholder={t('sr_search_ph')}
+                aria-label={t('sr_search_label')}
                 style={{
                   width: 220, height: 38, paddingLeft: 32, paddingRight: search ? 32 : 12,
                   background: 'var(--bg-elevated)',
@@ -598,7 +602,7 @@ export default function StudyRoomsPage() {
               {search && (
                 <button
                   onClick={() => setSearch('')}
-                  aria-label="Clear search"
+                  aria-label={t('sr_clear_search')}
                   style={{
                     position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)',
                     background: 'none', border: 'none', cursor: 'pointer',
@@ -623,7 +627,7 @@ export default function StudyRoomsPage() {
               onMouseOver={(e) => { e.currentTarget.style.background = 'var(--accent-hover)'; }}
               onMouseOut={(e)  => { e.currentTarget.style.background = 'var(--accent)'; }}
             >
-              <Plus size={14} /> New Room
+              <Plus size={14} /> {t('sr_new_room')}
             </button>
           </div>
         </div>
@@ -654,7 +658,7 @@ export default function StudyRoomsPage() {
                 onMouseOut={(e)  => { if (!active) (e.currentTarget as HTMLElement).style.color = 'var(--text-2)'; }}
               >
                 <Icon size={13} />
-                {label}
+                {t(label)}
                 <span
                   aria-hidden
                   style={{
@@ -738,17 +742,17 @@ export default function StudyRoomsPage() {
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16 }}>
               <div>
                 <h2 id="create-room-title" style={{ margin: 0, fontSize: 17, color: 'var(--text-1)' }}>
-                  Create Study Room
+                  {t('sr_create_title')}
                 </h2>
                 <p style={{ margin: '5px 0 0', fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-3)' }}>
-                  Upload a PDF and you will enter the new private room immediately.
+                  {t('sr_create_sub')}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleCloseCreate}
                 disabled={createBusy}
-                aria-label="Close create room dialog"
+                aria-label={t('sr_close_dialog')}
                 style={{
                   width: 30, height: 30, borderRadius: 6, border: '1px solid var(--border)',
                   background: 'transparent', color: 'var(--text-2)',
@@ -773,10 +777,10 @@ export default function StudyRoomsPage() {
                 border: '1px solid var(--border)',
               }}>
                 <p style={{ margin: '0 0 6px', fontSize: 13.5, fontWeight: 650, color: 'var(--text-1)' }}>
-                  Study Rooms require Premium or Pro
+                  {t('sr_plan_title')}
                 </p>
                 <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-3)' }}>
-                  Upgrade your plan to create private rooms and collaborate in real time.
+                  {t('sr_plan_body')}
                 </p>
               </div>
             ) : (
@@ -817,7 +821,7 @@ export default function StudyRoomsPage() {
                   ) : (
                     <>
                       <p style={{ margin: '0 0 4px', fontSize: 13.5, fontWeight: 600, color: 'var(--text-1)' }}>
-                        Drop your PDF here
+                        {t('sr_drop_pdf')}
                       </p>
                       <p style={{ margin: '0 0 12px', fontSize: 11.5, color: 'var(--text-3)' }}>
                         PDF only · maximum 50 MB
@@ -835,7 +839,7 @@ export default function StudyRoomsPage() {
                       cursor: createBusy ? 'not-allowed' : 'pointer', fontFamily: 'inherit',
                     }}
                   >
-                    {createFile ? 'Choose a different PDF' : 'Browse files'}
+                    {createFile ? t('sr_choose_other') : t('sr_browse')}
                   </button>
                   <input
                     ref={createFileInputRef}
@@ -870,7 +874,7 @@ export default function StudyRoomsPage() {
                   cursor: createBusy ? 'not-allowed' : 'pointer', fontFamily: 'inherit',
                 }}
               >
-                Cancel
+                {t('sr_cancel')}
               </button>
               {roomLimits && !roomLimits.canCreateRooms ? (
                 <button
@@ -882,7 +886,7 @@ export default function StudyRoomsPage() {
                     fontWeight: 650, cursor: 'pointer', fontFamily: 'inherit',
                   }}
                 >
-                  View plans
+                  {t('sr_view_plans')}
                 </button>
               ) : (
                 <button
@@ -901,7 +905,7 @@ export default function StudyRoomsPage() {
                     width: 14, height: 14, borderRadius: '50%',
                     border: '2px solid rgba(255,255,255,0.45)', borderTopColor: '#fff',
                   }} />}
-                  {createBusy ? 'Creating…' : 'Create Room'}
+                  {createBusy ? t('sr_creating') : t('sr_create_room')}
                 </button>
               )}
             </div>
