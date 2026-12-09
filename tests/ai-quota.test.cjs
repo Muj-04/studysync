@@ -96,6 +96,7 @@ test('AI route finalizes successful results and attempts refunds for provider fa
   const operations = [];
   const sent = [];
   let providerFails = false;
+  let replyContent = [{ type: 'text', text: 'answer' }];
   let quotaReply = { reservation: 'reservation', limit: null, daily_limit: 40, monthly_limit: 300 };
   let profile = { plan: 'premium' };
   const rateChecks = []; let rateAllowed = true;
@@ -117,7 +118,7 @@ test('AI route finalizes successful results and attempts refunds for provider fa
     'next/server': { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200 }) } },
     '@sentry/nextjs': { captureException: () => {} },
     '@anthropic-ai/sdk': { default: class {
-      messages = { create: async (params) => { sent.push(params); if (providerFails) throw Error('provider unavailable'); return { content: [{ type: 'text', text: 'answer' }] }; } };
+      messages = { create: async (params) => { sent.push(params); if (providerFails) throw Error('provider unavailable'); return { content: replyContent, stop_reason: 'end_turn' }; } };
     } },
   });
   const request = () => new Request('http://localhost/api/ai', { method: 'POST', headers: { authorization: 'Bearer test' }, body: JSON.stringify({ action: 'summary', text: 'text' }) });
@@ -167,6 +168,27 @@ test('AI route finalizes successful results and attempts refunds for provider fa
     assert.equal(res.body.code, 'AI_UPGRADE_REQUIRED');
     assert.match(res.body.error, /3 free AI requests/);
     assert.equal(sent.length, 0);
+
+    // The answer can come after another block (e.g. thinking): it is still returned.
+    profile = { plan: 'premium' };
+    quotaReply = { reservation: 'reservation', limit: null, daily_limit: 40, monthly_limit: 300 };
+    operations.length = 0;
+    replyContent = [{ type: 'thinking', thinking: '...' }, { type: 'text', text: 'first ' }, { type: 'text', text: 'second' }];
+    res = await POST(request());
+    assert.equal(res.status, 200);
+    assert.equal(res.body.result, 'first second');
+    assert.deepEqual(operations, ['reserve_ai_request_v3', 'complete_ai_request']);
+
+    // No text at all: the request is refunded and the client gets a clear error, not an empty reply.
+    operations.length = 0;
+    replyContent = [{ type: 'thinking', thinking: '...' }];
+    const oldError = console.error; console.error = () => {};
+    try { res = await POST(request()); } finally { console.error = oldError; }
+    assert.equal(res.status, 502);
+    assert.equal(res.body.code, 'AI_EMPTY_ANSWER');
+    assert.match(res.body.error, /wasn't counted/);
+    assert.deepEqual(operations, ['reserve_ai_request_v3', 'refund_ai_request']);
+    replyContent = [{ type: 'text', text: 'answer' }];
   } finally {
     if (oldKey === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = oldKey;

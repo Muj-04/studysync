@@ -1,6 +1,7 @@
 import { AI_TEXT_LIMITS, AI_CHAT_MESSAGE_LIMIT } from '@/lib/aiInputLimits';
 import { createClient } from '@/lib/supabase/client';
 import { AI_UPGRADE_REQUIRED, AIUpgradeRequiredError } from '@/lib/aiAccess';
+import { AI_EMPTY_ANSWER, AI_EMPTY_ANSWER_ERROR } from '@/lib/aiResponse';
 
 /**
  * Calls /api/ai for the four narrowly-typed actions. The /api/ai route
@@ -60,6 +61,8 @@ async function postAI(body: Record<string, unknown>): Promise<string> {
       code = parsed.code;
     } catch { /* keep the raw text */ }
     if (code === AI_UPGRADE_REQUIRED) throw new AIUpgradeRequiredError(detail);
+    // Written for users: shown as is (see aiErrorMessage).
+    if (code === AI_EMPTY_ANSWER) throw Object.assign(new Error(detail), { status: res.status, detail, userFacing: true });
     const status = res.statusText ? `${res.status} ${res.statusText}` : `${res.status}`;
     throw Object.assign(new Error(detail ? `${status}: ${detail}` : `AI request failed (${status})`), { status: res.status, detail });
   }
@@ -67,7 +70,10 @@ async function postAI(body: Record<string, unknown>): Promise<string> {
   // Success path — body is guaranteed JSON from /api/ai.
   const parsed = JSON.parse(raw) as { result?: string };
   window.dispatchEvent(new Event('studysync:ai-usage'));
-  return (parsed.result ?? '') as string;
+  const result = typeof parsed.result === 'string' ? parsed.result : '';
+  // Never show an empty bubble: an empty reply is reported as an error.
+  if (!result.trim()) throw Object.assign(new Error(AI_EMPTY_ANSWER_ERROR), { detail: AI_EMPTY_ANSWER_ERROR, userFacing: true });
+  return result;
 }
 
 /**
