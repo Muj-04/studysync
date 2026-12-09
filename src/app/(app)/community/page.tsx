@@ -9,7 +9,6 @@ import {
   MoreHorizontal, FileText, PenLine, ChevronDown, ChevronUp,
   UserPlus, UserMinus, Users, Flame, Clock, X, CheckCircle2,
 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
 import {
   fetchCommunityPosts, togglePostLike, addPostComment,
   deletePostComment, deleteCommunityPost,
@@ -17,6 +16,7 @@ import {
 } from '@/lib/supabase/db';
 import type { CommunityPost, CommunityFeedTab } from '@/lib/supabase/db';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
+import { getSignedInUser } from '@/lib/supabase/signedInUser';
 
 /**
  * Community page — Figma-matched redesign.
@@ -882,7 +882,7 @@ export default function CommunityPage() {
 
   // Auth + follow graph
   useEffect(() => {
-    createClient().auth.getUser().then(async ({ data: { user } }) => {
+    getSignedInUser().then(async ({ data: { user } }) => {
       setMyUserId(user?.id ?? null);
       if (user?.id) {
         const ids = await getFollowingIds();

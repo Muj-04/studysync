@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { User, Palette, Layout, Bell, Database, ChevronLeft, BookOpen, Shield, Gift } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { getSignedInUser, loginPathForCurrentPage } from '@/lib/supabase/signedInUser';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { loadUserPreferences, getProfile } from '@/lib/supabase/db';
 import { applyPreferences } from '@/lib/preferences';
@@ -42,8 +43,8 @@ export default function SettingsPage() {
   const sb = useMemo(() => createClient(), []);
 
   useEffect(() => {
-    sb.auth.getUser().then(async ({ data: { user } }) => {
-      if (!user) { router.replace('/login'); return; }
+    getSignedInUser(sb).then(async ({ data: { user } }) => {
+      if (!user) { router.replace(loginPathForCurrentPage()); return; }
       setUserEmail(user.email ?? '');
       const profile = await getProfile();
       setDisplayName(profile?.username ?? user.email?.split('@')[0] ?? '');

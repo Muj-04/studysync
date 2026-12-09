@@ -15,6 +15,7 @@ import {
 import ChatPanel from '@/components/ChatPanel';
 import type { UserResult, FriendEntry, FriendRequest, MyFriendship } from '@/lib/supabase/db';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
+import { getSignedInUser, loginPathForCurrentPage } from '@/lib/supabase/signedInUser';
 
 /**
  * Friends page — Figma-matched redesign.
@@ -674,8 +675,8 @@ export default function FriendsPage() {
   // Auth
   useEffect(() => {
     const sb = createClient();
-    sb.auth.getUser().then(({ data: { user } }) => {
-      if (!user) { router.replace('/login'); return; }
+    getSignedInUser(sb).then(({ data: { user } }) => {
+      if (!user) { router.replace(loginPathForCurrentPage()); return; }
       setMyUserId(user.id);
       setAuthReady(true);
       setActiveRoom(getActiveRoom());

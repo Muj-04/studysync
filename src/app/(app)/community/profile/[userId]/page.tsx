@@ -1,7 +1,6 @@
 'use client';
 import { useEffect, useState, useCallback, use } from 'react';
 import { ArrowLeft, Heart, MessageSquare, Users, UserPlus, UserMinus } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
 import {
   getPublicProfile, getUserCommunityPosts,
   followUser, unfollowUser, togglePostLike, addPostComment, deletePostComment, deleteCommunityPost,
@@ -13,6 +12,7 @@ import NotificationBell from '@/components/NotificationBell';
 import { applyPreferences } from '@/lib/preferences';
 import { storageSet, KEYS } from '@/lib/storage';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
+import { getSignedInUser } from '@/lib/supabase/signedInUser';
 
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
@@ -121,7 +121,7 @@ export default function ProfilePage({ params }: { params: Promise<{ userId: stri
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    createClient().auth.getUser().then(async ({ data: { user } }) => {
+    getSignedInUser().then(async ({ data: { user } }) => {
       setMyUserId(user?.id ?? null);
       setMyEmail(user?.email ?? '');
       const p = await getProfile();

@@ -2,6 +2,7 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { loginPathForCurrentPage } from '@/lib/supabase/signedInUser';
 
 /**
  * Client-side auth guard for protected pages.
@@ -20,11 +21,11 @@ export function useAuthGuard() {
 
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (cancelled) return;
-      if (!session) router.replace('/login');
+      if (!session) router.replace(loginPathForCurrentPage());
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT') router.replace('/login');
+      if (event === 'SIGNED_OUT') router.replace(loginPathForCurrentPage());
     });
 
     return () => {
