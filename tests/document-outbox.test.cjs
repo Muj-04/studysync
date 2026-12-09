@@ -121,3 +121,45 @@ test('blocked writes of other documents, collections or pages are left alone', (
   const merged = f.stageDocumentWrite(bm, [{ id: 'local' }]);
   assert.deepEqual(new Set(f.listDocumentWrites('A').map(e => e.writeId)), new Set([other.writeId, drawing.writeId, merged.writeId]));
 });
+test('a drawing queued before registration is sent by the next retry, without editing the page again', async () => {
+  const f = fixture();
+  // Stroke on page 1 in the first second: generation not known yet.
+  const early = f.stageDocumentWrite({ ownerId: 'A', documentId: 'doc', generation: 'unknown', collection: 'drawings', pageKey: '1' }, [{ data: 'stroke' }]);
+  assert.equal(early.status, 'blocked');
+  // The document is registered and read: drawings exist on no page yet.
+  f.observeDocumentCollectionSnapshot({ ownerId: 'A', documentId: 'doc', generation: 'gen', collection: 'drawings', pageKey: '' }, {});
+  const sent = [];
+  await f.retryDocumentWrites('A', async (entry) => { sent.push(entry); return 1; }, async () => 'A');
+  assert.equal(sent.length, 1, 'sent once');
+  assert.equal(sent[0].generation, 'gen');
+  assert.equal(sent[0].expectedRevision, 0);
+  assert.deepEqual(sent[0].rows, [{ data: 'stroke' }]);
+  assert.deepEqual(f.listDocumentWrites('A'), [], 'nothing left queued');
+  // A second pass has nothing to do.
+  await f.retryDocumentWrites('A', async (entry) => { sent.push(entry); return 2; }, async () => 'A');
+  assert.equal(sent.length, 1);
+});
+test('only the newest pre-registration write per page is kept, and a page the server already has becomes a conflict', async () => {
+  const f = fixture();
+  const s = (page) => ({ ownerId: 'A', documentId: 'doc', generation: 'unknown', collection: 'drawings', pageKey: page });
+  f.stageDocumentWrite(s('1'), [{ data: 'old' }]);
+  f.stageDocumentWrite(s('1'), [{ data: 'new' }]);
+  f.stageDocumentWrite(s('2'), [{ data: 'p2' }]);
+  // Another device already saved page 2.
+  f.observeDocumentCollectionSnapshot({ ownerId: 'A', documentId: 'doc', generation: 'gen', collection: 'drawings', pageKey: '' }, { '2': 4 });
+  const sent = [];
+  await f.retryDocumentWrites('A', async (entry) => { sent.push(entry); return 1; }, async () => 'A');
+  assert.deepEqual(sent.map(e => [e.pageKey, e.rows[0].data]), [['1', 'new']]);
+  const left = f.listDocumentWrites('A');
+  assert.equal(left.length, 1);
+  assert.equal(left[0].pageKey, '2');
+  assert.equal(left[0].status, 'conflict', 'never overwrites newer work silently');
+});
+test('pre-registration writes wait while the collection has not been read yet', async () => {
+  const f = fixture();
+  f.stageDocumentWrite({ ownerId: 'A', documentId: 'doc', generation: 'unknown', collection: 'text_notes', pageKey: '1' }, [{ c: 'x' }]);
+  const sent = [];
+  await f.retryDocumentWrites('A', async (entry) => { sent.push(entry); return 1; }, async () => 'A');
+  assert.equal(sent.length, 0);
+  assert.equal(f.listDocumentWrites('A')[0].status, 'blocked');
+});

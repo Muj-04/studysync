@@ -197,10 +197,43 @@ export function cancelDocumentWrites(ownerId: string, documentId: string, reason
 }
 
 /** One bounded owner pass. Executors send the frozen entry and return its revision. */
+/**
+ * Edits made before the document was registered were queued with the
+ * placeholder generation 'unknown'. Once this tab has read the collection
+ * (so its real generation and revisions are known), give them the real
+ * generation so the normal rule below can send them (empty scope) or mark
+ * them as a conflict. Every write replaces its whole scope, so only the
+ * newest one per document, collection and page is kept.
+ */
+function adoptRegisteredGeneration(ownerId: string): void {
+  const newest = new Map<string, DocumentWrite>();
+  for (const entry of listDocumentWrites(ownerId)) {
+    if (entry.status !== 'blocked' || entry.generation !== UNKNOWN_GENERATION || entry.expectedRevision !== null) continue;
+    const snapshot = collectionSnapshots.get(JSON.stringify([entry.ownerId, entry.documentId, entry.collection]));
+    if (!snapshot || withheldScopes.has(editKey(entry.ownerId, entry.documentId, entry.collection, entry.pageKey))) continue;
+    const slot = JSON.stringify([entry.documentId, entry.collection, entry.pageKey]);
+    const older = newest.get(slot);
+    if (older) { storageRemove(`${entryKey(older)}:attempt`); storageRemove(entryKey(older)); }
+    newest.set(slot, entry);
+  }
+  for (const entry of newest.values()) {
+    const snapshot = collectionSnapshots.get(JSON.stringify([entry.ownerId, entry.documentId, entry.collection]))!;
+    const adopted: DocumentWrite = { ...entry, generation: snapshot.generation };
+    const scope = scopeKey(adopted);
+    if (!observedRevisions.has(scope)) {
+      const revision = Number(snapshot.revisions[entry.pageKey] ?? 0);
+      if (!Number.isSafeInteger(revision) || revision < 0) continue;
+      observedRevisions.set(scope, revision);
+    }
+    persist(entryKey(adopted), adopted);
+  }
+}
+
 export function retryDocumentWrites(ownerId: string, execute: (entry: DocumentWrite) => Promise<number>, currentOwner: () => Promise<string | null>): Promise<void> {
   const running = active.get(ownerId);
   if (running) return running;
   const run = (async () => {
+    adoptRegisteredGeneration(ownerId);
     const seen = new Set<string>();
     const candidates = listDocumentWrites(ownerId).sort((a, b) =>
       (storageGet<number>(`${entryKey(a)}:attempt`) ?? 0) - (storageGet<number>(`${entryKey(b)}:attempt`) ?? 0));
