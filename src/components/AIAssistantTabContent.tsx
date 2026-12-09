@@ -10,6 +10,7 @@ import { AIUpgradeRequiredError } from '@/lib/aiAccess';
 import { useAIAccess } from '@/hooks/useAIAccess';
 import { parseFlashcards, type ParsedFlashcard } from '@/lib/parseFlashcards';
 import { createFlashcardDeck } from '@/lib/supabase/flashcards';
+import { fetchAiChat, saveAiChatMessage, latestAiChatMessages } from '@/lib/supabase/aiChat';
 import { useLanguage } from '@/contexts/LanguageContext';
 import type { TranslationKey } from '@/lib/i18n';
 
@@ -50,7 +51,8 @@ const LANG_CODE: Record<Lang, string> = {
   Arabic: 'AR', English: 'EN', French: 'FR', Spanish: 'ES',
 };
 
-interface ChatMessage { role: 'user' | 'ai'; content: string; cards?: ParsedFlashcard[]; }
+// `localOnly` messages (errors) are shown but not saved to the history.
+interface ChatMessage { id: string; role: 'user' | 'ai'; content: string; cards?: ParsedFlashcard[]; localOnly?: boolean; }
 type DeckSave = { state: 'saving' | 'saved' | 'error'; message?: string };
 
 const QUICK_ACTIONS: Array<{
@@ -83,7 +85,7 @@ export default function AIAssistantTabContent({
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput,    setChatInput]    = useState('');
   const [chatLoading,  setChatLoading]  = useState(false);
-  const [deckSaves,    setDeckSaves]    = useState<Record<number, DeckSave>>({});
+  const [deckSaves,    setDeckSaves]    = useState<Record<string, DeckSave>>({});
   // AI is a paid feature: the plan check hides the tools up front, and a 403
   // from the server (plan changed in another tab) shows the same card.
   const access = useAIAccess();
@@ -93,10 +95,10 @@ export default function AIAssistantTabContent({
   // Bumped whenever the conversation is reset, so a save that finishes after the
   // page or document changed does not mark a message in the new conversation.
   const chatGenRef = useRef(0);
-  const saveDeck = useCallback(async (index: number, cards: ParsedFlashcard[]) => {
+  const saveDeck = useCallback(async (messageId: string, cards: ParsedFlashcard[]) => {
     const gen = chatGenRef.current;
     const update = (save: DeckSave) => {
-      if (chatGenRef.current === gen) setDeckSaves((prev) => ({ ...prev, [index]: save }));
+      if (chatGenRef.current === gen) setDeckSaves((prev) => ({ ...prev, [messageId]: save }));
     };
     update({ state: 'saving' });
     try {
@@ -113,14 +115,44 @@ export default function AIAssistantTabContent({
   }, [documentId, documentName, currentPdfPage]);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
-  // Reset conversation when the page or document changes — same UX as before.
-  useEffect(() => {
-    chatGenRef.current += 1;
+  // One conversation per document, on every page of it, saved to the account
+  // (latest 10 messages). Switching document loads that document's history.
+  const [chatDocumentId, setChatDocumentId] = useState(documentId);
+  if (chatDocumentId !== documentId) {
+    setChatDocumentId(documentId);
     setChatMessages([]);
     setDeckSaves({});
     setChatInput('');
     setChatLoading(false);
-  }, [documentUrl, currentPdfPage]);
+  }
+  useEffect(() => {
+    chatGenRef.current += 1;
+    const gen = chatGenRef.current;
+    if (!documentId) return;
+    fetchAiChat(documentId)
+      .then((saved) => {
+        if (chatGenRef.current !== gen) return;
+        // Keep anything sent while the history was loading.
+        setChatMessages((prev) => latestAiChatMessages([...saved, ...prev.filter((m) => !saved.some((s) => s.id === m.id))]));
+      })
+      .catch((error: unknown) => console.warn('[ai-chat] history not loaded:', error));
+  }, [documentId]);
+
+  // Add messages to the conversation (latest 10 shown) and save them in order.
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  // A reply that arrives after switching document is saved to the document it
+  // belongs to, but not shown in the new document's conversation.
+  const addChatMessages = useCallback((gen: number, ...messages: ChatMessage[]) => {
+    if (gen === chatGenRef.current) setChatMessages((prev) => latestAiChatMessages([...prev, ...messages]));
+    if (!documentId) return;
+    const page = currentPdfPage ?? null;
+    for (const message of messages) {
+      if (message.localOnly) continue;
+      saveQueueRef.current = saveQueueRef.current
+        .then(() => saveAiChatMessage(documentId, message, page))
+        .catch((error: unknown) => console.warn('[ai-chat] message not saved:', error));
+    }
+  }, [documentId, currentPdfPage]);
 
   useEffect(() => {
     if (chatScrollRef.current) {
@@ -132,7 +164,8 @@ export default function AIAssistantTabContent({
     const msg = (overrideText ?? chatInput).trim();
     if (!msg || chatLoading) return;
     if (!overrideText) setChatInput('');
-    setChatMessages((prev) => [...prev, { role: 'user', content: msg }]);
+    const gen = chatGenRef.current;
+    addChatMessages(gen, { id: crypto.randomUUID(), role: 'user', content: msg });
     setChatLoading(true);
     try {
       let pageText = '';
@@ -141,23 +174,28 @@ export default function AIAssistantTabContent({
         catch { /* no text layer; AI still gets the question without context */ }
       }
       const response = await callAIChat(pageText, msg);
-      setChatMessages((prev) => [...prev, { role: 'ai', content: response.trim() }]);
+      addChatMessages(gen, { id: crypto.randomUUID(), role: 'ai', content: response.trim() });
     } catch (e) {
       if (e instanceof AIUpgradeRequiredError) { setLockedByServer(true); return; }
       console.warn('[AI] request failed:', e);
-      setChatMessages((prev) => [...prev, {
+      addChatMessages(gen, {
+        id: crypto.randomUUID(),
         role: 'ai',
         content: aiErrorMessage(e, t('ai_error_generic')),
-      }]);
+        localOnly: true,
+      });
     } finally {
       setChatLoading(false);
     }
-  }, [chatInput, chatLoading, documentUrl, currentPdfPage, isBlankPage, t]);
+  }, [chatInput, chatLoading, documentUrl, currentPdfPage, isBlankPage, t, addChatMessages]);
 
   // ── Quick action handler (same callAI pipeline as before) ──────────────────
   const handleQuickAction = useCallback(async (action: typeof QUICK_ACTIONS[number]['id'], label: string) => {
     if (!hasDocument || chatLoading) return;
-    setChatMessages((prev) => [...prev, { role: 'user', content: label }]);
+    const gen = chatGenRef.current;
+    // The chat is shared by every page of the document, so say which page
+    // this action was for (in scroll mode: the page shown in the page counter).
+    const pageLabel = currentPdfPage && !isBlankPage ? ` · ${t('ai_page_n').replace('{n}', String(currentPdfPage))}` : '';
     setChatLoading(true);
     try {
       let pageText = '';
@@ -166,6 +204,15 @@ export default function AIAssistantTabContent({
         catch { /* fall through */ }
       }
       const text = pageText || (selectedText.trim() || '');
+      if (!text) {
+        // Blank or scanned page: nothing to send, so don't call the AI and
+        // say why (retrying would never help). Not kept in the history.
+        addChatMessages(gen,
+          { id: crypto.randomUUID(), role: 'user', content: label + pageLabel, localOnly: true },
+          { id: crypto.randomUUID(), role: 'ai', content: t('ai_no_page_text'), localOnly: true });
+        return;
+      }
+      addChatMessages(gen, { id: crypto.randomUUID(), role: 'user', content: label + pageLabel });
       // callAI has narrowly-typed overloads per action; call each by name
       // so TS picks the right overload rather than passing a union.
       let response: string;
@@ -174,20 +221,22 @@ export default function AIAssistantTabContent({
       else if (action === 'flashcards') response = await callAI('flashcards', text);
       else /* action === 'quiz' */      response = await callAIChat(pageText, 'Quiz me on this content with 3 short questions.');
       const cards = action === 'flashcards' ? parseFlashcards(response) : null;
-      setChatMessages((prev) => [...prev, cards
-        ? { role: 'ai', content: t('ai_cards_ready').replace('{n}', String(cards.length)), cards }
-        : { role: 'ai', content: response.trim() }]);
+      addChatMessages(gen, cards
+        ? { id: crypto.randomUUID(), role: 'ai', content: t('ai_cards_ready').replace('{n}', String(cards.length)), cards }
+        : { id: crypto.randomUUID(), role: 'ai', content: response.trim() });
     } catch (e) {
       if (e instanceof AIUpgradeRequiredError) { setLockedByServer(true); return; }
       console.warn('[AI] request failed:', e);
-      setChatMessages((prev) => [...prev, {
+      addChatMessages(gen, {
+        id: crypto.randomUUID(),
         role: 'ai',
         content: aiErrorMessage(e, t('ai_error_generic')),
-      }]);
+        localOnly: true,
+      });
     } finally {
       setChatLoading(false);
     }
-  }, [hasDocument, chatLoading, documentUrl, currentPdfPage, isBlankPage, selectedText, t]);
+  }, [hasDocument, chatLoading, documentUrl, currentPdfPage, isBlankPage, selectedText, t, addChatMessages]);
 
   // ── Translate state ────────────────────────────────────────────────────────
   const [translateLang,   setTranslateLang]   = useState<Lang>('English');
@@ -299,9 +348,9 @@ export default function AIAssistantTabContent({
               padding: '4px 0',
             }}
           >
-            {chatMessages.map((msg, i) => (
+            {chatMessages.map((msg) => (
               <div
-                key={i}
+                key={msg.id}
                 style={{
                   alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
                   maxWidth: '92%',
@@ -330,22 +379,22 @@ export default function AIAssistantTabContent({
                       ))}
                       <button
                         type="button"
-                        onClick={() => void saveDeck(i, msg.cards!)}
-                        disabled={deckSaves[i]?.state === 'saving' || deckSaves[i]?.state === 'saved'}
+                        onClick={() => void saveDeck(msg.id, msg.cards!)}
+                        disabled={deckSaves[msg.id]?.state === 'saving' || deckSaves[msg.id]?.state === 'saved'}
                         style={{
                           marginTop: 2, alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 6,
                           fontSize: 12, fontWeight: 600, padding: '6px 11px', borderRadius: 8, border: 'none',
-                          background: deckSaves[i]?.state === 'saved' ? 'var(--bg-panel)' : 'var(--accent)',
-                          color: deckSaves[i]?.state === 'saved' ? 'var(--text-2)' : '#fff',
-                          cursor: deckSaves[i]?.state === 'saving' || deckSaves[i]?.state === 'saved' ? 'default' : 'pointer',
+                          background: deckSaves[msg.id]?.state === 'saved' ? 'var(--bg-panel)' : 'var(--accent)',
+                          color: deckSaves[msg.id]?.state === 'saved' ? 'var(--text-2)' : '#fff',
+                          cursor: deckSaves[msg.id]?.state === 'saving' || deckSaves[msg.id]?.state === 'saved' ? 'default' : 'pointer',
                         }}
                       >
                         <Layers size={13} aria-hidden="true" />
-                        {deckSaves[i]?.state === 'saving' ? t('ai_saving') : deckSaves[i]?.state === 'saved' ? t('ai_saved_deck') : t('ai_save_deck')}
+                        {deckSaves[msg.id]?.state === 'saving' ? t('ai_saving') : deckSaves[msg.id]?.state === 'saved' ? t('ai_saved_deck') : t('ai_save_deck')}
                       </button>
-                      {deckSaves[i]?.state === 'error' && (
+                      {deckSaves[msg.id]?.state === 'error' && (
                         <p role="alert" style={{ fontSize: 11, margin: 0, color: 'var(--danger, #ef4444)' }}>
-                          {t('ai_save_failed')} {deckSaves[i]?.message}
+                          {t('ai_save_failed')} {deckSaves[msg.id]?.message}
                         </p>
                       )}
                     </div>
