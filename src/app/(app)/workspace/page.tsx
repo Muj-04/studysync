@@ -394,20 +394,22 @@ export default function WorkspacePage() {
 
   // Safety net: an edit queued as "blocked" (no cloud revision yet, e.g. made
   // in the first second after opening a new document, before it was
-  // registered) is only sent after a later read of the document. While the
-  // open document has one, read it again every few seconds. Stops once
-  // nothing is blocked.
+  // registered) is sent by a retry pass once the document has been read.
+  // While the open document has one, retry: after 5 s, then 10, 20, 40, and
+  // every 60 s at most. Stops once nothing is blocked.
   useEffect(() => {
     if (!userId || !activeDocumentId) return;
-    const timer = window.setInterval(() => {
-      if (navigator.onLine === false) return;
-      if (listDocumentWrites(userId).some(entry => entry.documentId === activeDocumentId && entry.status === 'blocked')) {
-        // Sends what can be sent, then fires the retried event, which reads
-        // the document again (and rebases blocked bookmarks).
-        void retryPendingDocumentWrites(userId).catch(() => {});
-      }
-    }, 5_000);
-    return () => window.clearInterval(timer);
+    let delay = 5_000;
+    let timer: number | undefined;
+    const tick = () => {
+      const blocked = listDocumentWrites(userId).some(entry => entry.documentId === activeDocumentId && entry.status === 'blocked');
+      if (!blocked) return;
+      if (navigator.onLine !== false) void retryPendingDocumentWrites(userId).catch(() => {});
+      delay = Math.min(delay * 2, 60_000);
+      timer = window.setTimeout(tick, delay);
+    };
+    timer = window.setTimeout(tick, delay);
+    return () => window.clearTimeout(timer);
   }, [userId, activeDocumentId]);
 
   // upsertDocument returns the canonical ID (cross-device stable). If it differs
