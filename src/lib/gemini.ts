@@ -61,11 +61,23 @@ async function postAI(body: Record<string, unknown>): Promise<string> {
     } catch { /* keep the raw text */ }
     if (code === AI_UPGRADE_REQUIRED) throw new AIUpgradeRequiredError(detail);
     const status = res.statusText ? `${res.status} ${res.statusText}` : `${res.status}`;
-    throw new Error(detail ? `${status}: ${detail}` : `AI request failed (${status})`);
+    throw Object.assign(new Error(detail ? `${status}: ${detail}` : `AI request failed (${status})`), { status: res.status, detail });
   }
 
   // Success path — body is guaranteed JSON from /api/ai.
   const parsed = JSON.parse(raw) as { result?: string };
   window.dispatchEvent(new Event('studysync:ai-usage'));
   return (parsed.result ?? '') as string;
+}
+
+/**
+ * What to show the user for a failed AI request. Limit messages from the server
+ * (429) are written for users; anything else (server errors, timeouts, network)
+ * becomes the caller's generic message instead of raw HTTP text.
+ */
+export function aiErrorMessage(error: unknown, generic: string): string {
+  const { status, detail, userFacing } = (error ?? {}) as { status?: number; detail?: string; userFacing?: boolean };
+  // Limit messages (429) and errors the app marks as written for users.
+  if ((status === 429 || userFacing === true) && typeof detail === 'string' && detail.trim()) return detail.trim();
+  return generic;
 }

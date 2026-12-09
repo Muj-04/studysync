@@ -20,7 +20,7 @@ async function saveSessionStateNow(uid: string, docId: string, virtualIndex: num
 
 export async function fetchSessionState(): Promise<{ docId: string; virtualIndex: number } | null> {
   const uid = await userId(); if (!uid) return null;
-  const { data } = await sb().from('session_state').select('doc_id, virtual_index').eq('user_id', uid).single();
+  const { data } = await sb().from('session_state').select('doc_id, virtual_index').eq('user_id', uid).maybeSingle();
   if (!data?.doc_id) return null;
   return { docId: data.doc_id, virtualIndex: data.virtual_index ?? 0 };
 }

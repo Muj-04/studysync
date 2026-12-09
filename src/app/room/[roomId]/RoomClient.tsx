@@ -30,7 +30,7 @@ import NotificationBell from '@/components/NotificationBell';
 import { useLanguage } from '@/contexts/LanguageContext';
 import PDFScrollViewer from '@/components/PDFScrollViewer';
 import VoiceNotesSheet from '@/components/VoiceNotesSheet';
-import { PRESET_COLORS } from '@/lib/drawing';
+import { PRESET_COLORS, DEFAULT_DRAW_COLOR } from '@/lib/drawing';
 import DragScrubber from '@/components/DragScrubber';
 import type { Tool, PenType } from '@/lib/drawing';
 import type { BlankPage } from '@/types';
@@ -407,7 +407,7 @@ export default function RoomClient({ roomId }: { roomId: string }) {
   // ── Drawing state ─────────────────────────────────────────────────────────
   const [tool, setTool]             = useState<Tool>('pen');
   const [penType, setPenType]       = useState<PenType>('normal');
-  const [color, setColor]           = useState('#ededf0');
+  const [color, setColor]           = useState<string>(DEFAULT_DRAW_COLOR);
   const { strokeSize, setStrokeSize } = useToolStrokeSize(tool, penType);
   const [zoom, setZoom]             = useState(1.0);
 

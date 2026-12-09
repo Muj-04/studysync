@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
+import { RoomServiceClient } from 'livekit-server-sdk';
 
 export const runtime = 'nodejs';
 
@@ -81,5 +82,19 @@ async function handlePost(req: NextRequest) {
     console.error('[Room leave] transaction failed:', error.message);
     return NextResponse.json({ error: 'leave failed' }, { status: 500 });
   }
+  await removeFromVoice(roomId as string, userId);
   return NextResponse.json({ wasLastMember: wasLastMember === true });
+}
+
+/** A member who left must also drop out of the room's voice call. Best effort: voice may not be configured or joined. */
+async function removeFromVoice(roomId: string, userId: string): Promise<void> {
+  const { LIVEKIT_API_KEY, LIVEKIT_API_SECRET, LIVEKIT_URL } = process.env;
+  if (!LIVEKIT_API_KEY || !LIVEKIT_API_SECRET || !LIVEKIT_URL) return;
+  try {
+    const host = LIVEKIT_URL.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
+    await Promise.race([
+      new RoomServiceClient(host, LIVEKIT_API_KEY, LIVEKIT_API_SECRET).removeParticipant(roomId, userId),
+      new Promise(resolve => setTimeout(resolve, 3000)),
+    ]);
+  } catch { /* not in the call, or LiveKit unavailable: the membership change above is what matters */ }
 }

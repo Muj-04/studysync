@@ -80,7 +80,7 @@ import {
 import { getPendingReopenFile, clearPendingReopenFile } from '@/lib/pendingReopenFile';
 import { getPdfBlob } from '@/lib/pdfStore';
 import type { BlankPage, TextNote, Bookmark } from '@/types';
-import { MAX_UNDO_HISTORY, type Tool, type PenType } from '@/lib/drawing';
+import { MAX_UNDO_HISTORY, type Tool, type PenType, DEFAULT_DRAW_COLOR } from '@/lib/drawing';
 
 // Browser preferences need a server snapshot so hydration starts consistently.
 function subscribePreferences(onChange: () => void) {
@@ -536,14 +536,14 @@ export default function WorkspacePage() {
   // ── Left-side drawing state ───────────────────────────────────────────────
   const [leftTool, setLeftTool]             = useState<Tool>('cursor');
   const [leftPenType, setLeftPenType]       = useState<PenType>('normal');
-  const [leftColor, setLeftColor]           = useState('#ededf0');
+  const [leftColor, setLeftColor]           = useState<string>(DEFAULT_DRAW_COLOR);
   const { strokeSize: leftStrokeSize, setStrokeSize: setLeftStrokeSize } = useToolStrokeSize(leftTool, leftPenType);
   const [leftZoom, setLeftZoom]             = useState(1.0);
 
   // ── Right-side drawing state ──────────────────────────────────────────────
   const [rightTool, setRightTool]             = useState<Tool>('cursor');
   const [rightPenType, setRightPenType]       = useState<PenType>('normal');
-  const [rightColor, setRightColor]           = useState('#ededf0');
+  const [rightColor, setRightColor]           = useState<string>(DEFAULT_DRAW_COLOR);
   const { strokeSize: rightStrokeSize, setStrokeSize: setRightStrokeSize } = useToolStrokeSize(rightTool, rightPenType);
   const [rightZoom, setRightZoom]             = useState(1.0);
 
