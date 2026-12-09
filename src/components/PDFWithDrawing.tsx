@@ -1,6 +1,6 @@
 'use client';
 import { forwardRef, useRef, useEffect, useLayoutEffect, useState, useCallback, useImperativeHandle } from 'react';
-import { createDrawingHydration } from '@/lib/drawingHydration';
+import { applyDrawingStyle, compactDrawing, compactPoints, EMPTY_DRAWING, getBaseImage, parseDrawing, renderDrawing, serializeDrawing, withStroke, type StrokeTool, type VectorDrawing } from '@/lib/vectorDrawing';
 import PDFViewer from './PDFViewer';
 import PDFSearchBar from './PDFSearchBar';
 import TextNotesLayer from './TextNotesLayer';
@@ -22,52 +22,9 @@ interface TextItem {
 
 // ── Drawing helpers ───────────────────────────────────────────────────────────
 
-function applyCtx(
-  ctx: CanvasRenderingContext2D,
-  tool: Tool,
-  penType: PenType,
-  color: string,
-  strokeSize: number,
-) {
-  if (tool === 'eraser') {
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = 'rgba(0,0,0,1)';
-    ctx.fillStyle = 'rgba(0,0,0,1)';
-    ctx.lineWidth = strokeSize * 4;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-  } else if (penType === 'normal') {
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = strokeSize;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-  } else if (penType === 'marker') {
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 0.55;
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = strokeSize * 2.5;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-  } else {
-    // highlighter
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 0.28;
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = strokeSize * 7;
-    ctx.lineCap = 'butt';
-    ctx.lineJoin = 'round';
-  }
-}
-
 type LineState =
   | { phase: 'idle' }
-  | { phase: 'active'; start: { x: number; y: number }; snapshot: ImageData };
+  | { phase: 'active'; start: { x: number; y: number } };
 
 function constrainToAngle(
   start: { x: number; y: number },
@@ -286,7 +243,10 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
     const [canvasDims, setCanvasDims] = useState<{ w: number; h: number } | null>(null);
     const canvasDimsRef = useRef(canvasDims);
 
-    const hydration = useRef(createDrawingHydration());
+    // The page's drawing as strokes (see lib/vectorDrawing). The canvas always
+    // shows exactly this; saves send it serialized.
+    const drawingRef = useRef<VectorDrawing>(EMPTY_DRAWING);
+    const strokePointsRef = useRef<Array<{ x: number; y: number }>>([]);
     const canvasIdentity = useRef('');
     const lastEmittedData = useRef<string | undefined>(undefined);
     const emitDrawing = useCallback((data: string) => {
@@ -295,10 +255,11 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
     }, [onSave]);
 
     const lineStateRef  = useRef<LineState>({ phase: 'idle' });
-    const undoStack     = useRef<string[]>([]);
-    const redoStack     = useRef<string[]>([]);
-    const shiftSnapRef  = useRef<{ active: boolean; startPos: { x: number; y: number }; snapshot: ImageData | null }>({
-      active: false, startPos: { x: 0, y: 0 }, snapshot: null,
+    // Undo/redo keep earlier states of the drawing (cheap: strokes are shared).
+    const undoStack     = useRef<VectorDrawing[]>([]);
+    const redoStack     = useRef<VectorDrawing[]>([]);
+    const shiftSnapRef  = useRef<{ active: boolean; startPos: { x: number; y: number } }>({
+      active: false, startPos: { x: 0, y: 0 },
     });
 
     // ── Image annotation state ────────────────────────────────────────────────
@@ -373,14 +334,26 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
 
     // ── Drawing setup ─────────────────────────────────────────────────────────
 
+    // Draw the whole drawing on the canvas, synchronously (no blank frame).
+    // If an older PNG base is still loading, draw again once it's ready.
+    const paint = useCallback(() => {
+      function run() {
+        const canvas = drawCanvasRef.current;
+        const ctx = canvas?.getContext('2d');
+        const dims = canvasDimsRef.current;
+        if (!canvas || !ctx || !dims) return;
+        const drawing = drawingRef.current;
+        renderDrawing(ctx, drawing, dims.w, dims.h, () => { if (drawingRef.current === drawing && !isDrawing.current) run(); });
+      }
+      run();
+    }, []);
+
     const cancelLine = useCallback(() => {
       const ls = lineStateRef.current;
       if (ls.phase !== 'active') return;
-      const canvas = drawCanvasRef.current;
-      const ctx = canvas?.getContext('2d');
-      if (canvas && ctx) ctx.putImageData(ls.snapshot, 0, 0);
       lineStateRef.current = { phase: 'idle' };
-    }, []);
+      paint();
+    }, [paint]);
 
     useEffect(() => { if (tool !== 'line') cancelLine(); }, [tool, cancelLine]);
 
@@ -403,43 +376,42 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
       if (!canvas || !canvasDims) return;
       const identity = `${document.id}:${document.url}:${document.currentPage}:${canvasDims.w}:${canvasDims.h}`;
       const changedPage = canvasIdentity.current !== identity;
+      // Our own save coming back: the canvas already shows it.
       if (!changedPage && savedData === lastEmittedData.current) return;
       canvasIdentity.current = identity;
       lastEmittedData.current = savedData;
-      hydration.current.invalidate();
       cancelLine();
       isDrawing.current = false;
       lastPos.current = null;
-      undoStack.current = [];
-      redoStack.current = [];
+      strokePointsRef.current = [];
       const { w, h } = canvasDims;
       const dpr = window.devicePixelRatio || 1;
-      canvas.width  = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      canvas.style.width  = `${w}px`;
-      canvas.style.height = `${h}px`;
+      // Resizing a canvas clears it, so only when the size really changed.
+      const width = Math.round(w * dpr), height = Math.round(h * dpr);
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width  = width;
+        canvas.height = height;
+        canvas.style.width  = `${w}px`;
+        canvas.style.height = `${h}px`;
+      }
       const ctx = canvas.getContext('2d')!;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      if (savedData) {
-        hydration.current.load(savedData, (img) => ctx.drawImage(img, 0, 0, w, h));
-      }
+      // Undo history belongs to one page and one loaded drawing (as before).
+      undoStack.current = [];
+      redoStack.current = [];
+      drawingRef.current = parseDrawing(savedData);
+      paint();
       const remote = remoteCanvasRef.current;
       if (remote) {
-        remote.width  = Math.round(w * dpr);
-        remote.height = Math.round(h * dpr);
+        remote.width  = width;
+        remote.height = height;
         remote.style.width  = `${w}px`;
         remote.style.height = `${h}px`;
         const rCtx = remote.getContext('2d')!;
         rCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
         rCtx.clearRect(0, 0, w, h);
       }
-    }, [document.id, document.url, document.currentPage, canvasDims, savedData, cancelLine]);
-
-    useEffect(() => {
-      const loader = hydration.current;
-      return () => loader.invalidate();
-    }, []);
+    }, [document.id, document.url, document.currentPage, canvasDims, savedData, cancelLine, paint]);
 
     const getPos = (e: { clientX: number; clientY: number }) => {
       const canvas = drawCanvasRef.current!;
@@ -452,13 +424,41 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
       };
     };
 
-    const saveCanvas = useCallback(() => {
-      const canvas = drawCanvasRef.current;
-      if (canvas) emitDrawing(canvas.toDataURL('image/png'));
-    }, [emitDrawing]);
+    // Save a new state of the drawing: show it, then send it.
+    const commitDrawing = useCallback((next: VectorDrawing) => {
+      const dims = canvasDimsRef.current;
+      drawingRef.current = dims ? compactDrawing(next, dims.w, dims.h, window.devicePixelRatio || 1) : next;
+      paint();
+      emitDrawing(serializeDrawing(drawingRef.current));
+    }, [emitDrawing, paint]);
+
+    const pushUndo = () => {
+      undoStack.current = [...undoStack.current, drawingRef.current].slice(-MAX_UNDO_HISTORY);
+      redoStack.current = [];
+    };
+
+    // Finish a stroke from its points (in canvas CSS pixels).
+    const commitStroke = (strokeTool: StrokeTool, points: Array<{ x: number; y: number }>) => {
+      const dims = canvasDimsRef.current;
+      if (!dims || points.length === 0) return;
+      const pts = compactPoints(points);
+      if (pts.length < 2) return;
+      commitDrawing(withStroke(drawingRef.current, { tool: strokeTool, penType, color, size: strokeSize, w: dims.w, h: dims.h, pts }));
+    };
+
+    // Preview of a straight line on top of the drawing (line tool, Shift).
+    const previewLine = (ctx: CanvasRenderingContext2D, from: { x: number; y: number }, to: { x: number; y: number }, previewTool: Tool) => {
+      paint();
+      ctx.save();
+      applyDrawingStyle(ctx, previewTool, penType, color, strokeSize);
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+      ctx.restore();
+    };
 
     const startDraw = (pos: { x: number; y: number }, shiftKey = false) => {
-      if (!hydration.current.beginEdit()) return;
       const canvas = drawCanvasRef.current;
       const ctx = canvas?.getContext('2d');
       if (!canvas || !ctx || !canvasDimsRef.current) return;
@@ -466,43 +466,28 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
       if (tool === 'line') {
         const ls = lineStateRef.current;
         if (ls.phase === 'idle') {
-          undoStack.current = [...undoStack.current, canvas.toDataURL('image/png')].slice(-MAX_UNDO_HISTORY);
-          redoStack.current = [];
-          const snapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          lineStateRef.current = { phase: 'active', start: pos, snapshot };
+          lineStateRef.current = { phase: 'active', start: pos };
           ctx.save();
-          applyCtx(ctx, 'pen', penType, color, strokeSize);
+          applyDrawingStyle(ctx, 'pen', penType, color, strokeSize);
           ctx.beginPath();
           ctx.arc(pos.x, pos.y, Math.max(ctx.lineWidth / 2, 2), 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         } else {
-          ctx.putImageData(ls.snapshot, 0, 0);
-          if (pos.x !== ls.start.x || pos.y !== ls.start.y) {
-            ctx.save();
-            applyCtx(ctx, 'pen', penType, color, strokeSize);
-            ctx.beginPath();
-            ctx.moveTo(ls.start.x, ls.start.y);
-            ctx.lineTo(pos.x, pos.y);
-            ctx.stroke();
-            ctx.restore();
-          }
           lineStateRef.current = { phase: 'idle' };
-          saveCanvas();
+          pushUndo();
+          const end = pos.x !== ls.start.x || pos.y !== ls.start.y ? pos : ls.start;
+          commitStroke('line', [ls.start, end]);
         }
         return;
       }
-      undoStack.current = [...undoStack.current, canvas.toDataURL('image/png')].slice(-MAX_UNDO_HISTORY);
-      redoStack.current = [];
+      pushUndo();
       isDrawing.current = true;
       lastPos.current = pos;
-      if (shiftKey) {
-        shiftSnapRef.current = { active: true, startPos: pos, snapshot: ctx.getImageData(0, 0, canvas.width, canvas.height) };
-      } else {
-        shiftSnapRef.current = { active: false, startPos: pos, snapshot: null };
-      }
+      strokePointsRef.current = [pos];
+      shiftSnapRef.current = { active: shiftKey, startPos: pos };
       ctx.save();
-      applyCtx(ctx, tool, penType, color, strokeSize);
+      applyDrawingStyle(ctx, tool, penType, color, strokeSize);
       ctx.beginPath();
       ctx.arc(pos.x, pos.y, ctx.lineWidth / 2, 0, Math.PI * 2);
       ctx.fill();
@@ -513,17 +498,8 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
       if (tool === 'line') {
         const ls = lineStateRef.current;
         if (ls.phase !== 'active') return;
-        const canvas = drawCanvasRef.current;
-        const ctx = canvas?.getContext('2d');
-        if (!canvas || !ctx) return;
-        ctx.putImageData(ls.snapshot, 0, 0);
-        ctx.save();
-        applyCtx(ctx, 'pen', penType, color, strokeSize);
-        ctx.beginPath();
-        ctx.moveTo(ls.start.x, ls.start.y);
-        ctx.lineTo(pos.x, pos.y);
-        ctx.stroke();
-        ctx.restore();
+        const ctx = drawCanvasRef.current?.getContext('2d');
+        if (ctx) previewLine(ctx, ls.start, pos, 'pen');
         return;
       }
       if (!isDrawing.current || !lastPos.current) return;
@@ -531,28 +507,23 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
       const ctx = canvas?.getContext('2d');
       if (!canvas || !ctx || !canvasDimsRef.current) return;
       const ss = shiftSnapRef.current;
-      if (ss.active && ss.snapshot) {
+      if (ss.active) {
         // Shift held: rubber-band a straight line constrained to 0/45/90° from stroke start
-        ctx.putImageData(ss.snapshot, 0, 0);
         const constrained = constrainToAngle(ss.startPos, pos);
-        ctx.save();
-        applyCtx(ctx, tool, penType, color, strokeSize);
-        ctx.beginPath();
-        ctx.moveTo(ss.startPos.x, ss.startPos.y);
-        ctx.lineTo(constrained.x, constrained.y);
-        ctx.stroke();
-        ctx.restore();
+        previewLine(ctx, ss.startPos, constrained, tool);
+        strokePointsRef.current = [ss.startPos, constrained];
         lastPos.current = constrained;
         return;
       }
       ctx.save();
-      applyCtx(ctx, tool, penType, color, strokeSize);
+      applyDrawingStyle(ctx, tool, penType, color, strokeSize);
       ctx.beginPath();
       ctx.moveTo(lastPos.current.x, lastPos.current.y);
       ctx.lineTo(pos.x, pos.y);
       ctx.stroke();
       ctx.restore();
       lastPos.current = pos;
+      strokePointsRef.current.push(pos);
     };
 
     const stopDraw = () => {
@@ -560,22 +531,19 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
       if (!isDrawing.current) return;
       isDrawing.current = false;
       lastPos.current = null;
-      shiftSnapRef.current = { active: false, startPos: { x: 0, y: 0 }, snapshot: null };
-      saveCanvas();
+      shiftSnapRef.current = { active: false, startPos: { x: 0, y: 0 } };
+      const points = strokePointsRef.current;
+      strokePointsRef.current = [];
+      if (tool === 'pen' || tool === 'eraser') commitStroke(tool, points);
     };
 
     const clearCanvas = useCallback(() => {
-      hydration.current.invalidate();
       cancelLine();
-      const canvas = drawCanvasRef.current;
-      const ctx = canvas?.getContext('2d');
-      const dims = canvasDimsRef.current;
-      if (!canvas || !ctx || !dims) return;
-      undoStack.current = [...undoStack.current, canvas.toDataURL('image/png')].slice(-MAX_UNDO_HISTORY);
+      if (!canvasDimsRef.current) return;
+      undoStack.current = [...undoStack.current, drawingRef.current].slice(-MAX_UNDO_HISTORY);
       redoStack.current = [];
-      ctx.clearRect(0, 0, dims.w, dims.h);
-      emitDrawing(canvas.toDataURL('image/png'));
-    }, [emitDrawing, cancelLine]);
+      commitDrawing(EMPTY_DRAWING);
+    }, [commitDrawing, cancelLine]);
 
     const undoCanvas = useCallback(() => {
       const stack = undoStack.current;
@@ -584,13 +552,10 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
       undoStack.current = stack.slice(0, -1);
       cancelLine();
       isDrawing.current = false;
-      const canvas = drawCanvasRef.current;
-      const ctx = canvas?.getContext('2d');
-      const dims = canvasDimsRef.current;
-      if (!canvas || !ctx || !dims) return;
-      redoStack.current = [...redoStack.current, canvas.toDataURL('image/png')].slice(-MAX_UNDO_HISTORY);
-      hydration.current.load(prev, (img) => { ctx.clearRect(0, 0, dims.w, dims.h); ctx.drawImage(img, 0, 0, dims.w, dims.h); emitDrawing(prev); });
-    }, [cancelLine, emitDrawing]);
+      if (!canvasDimsRef.current) return;
+      redoStack.current = [...redoStack.current, drawingRef.current].slice(-MAX_UNDO_HISTORY);
+      commitDrawing(prev);
+    }, [cancelLine, commitDrawing]);
 
     const redoCanvas = useCallback(() => {
       const stack = redoStack.current;
@@ -599,28 +564,25 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
       redoStack.current = stack.slice(0, -1);
       cancelLine();
       isDrawing.current = false;
-      const canvas = drawCanvasRef.current;
-      const ctx = canvas?.getContext('2d');
-      const dims = canvasDimsRef.current;
-      if (!canvas || !ctx || !dims) return;
-      undoStack.current = [...undoStack.current, canvas.toDataURL('image/png')].slice(-MAX_UNDO_HISTORY);
-      hydration.current.load(next, (img) => { ctx.clearRect(0, 0, dims.w, dims.h); ctx.drawImage(img, 0, 0, dims.w, dims.h); emitDrawing(next); });
-    }, [cancelLine, emitDrawing]);
+      if (!canvasDimsRef.current) return;
+      undoStack.current = [...undoStack.current, drawingRef.current].slice(-MAX_UNDO_HISTORY);
+      commitDrawing(next);
+    }, [cancelLine, commitDrawing]);
 
+    // Show someone else's drawing (older PNG or strokes) on the remote layer.
     const loadData = useCallback((data: string) => {
       const canvas = remoteCanvasRef.current;
       const dims = canvasDimsRef.current;
       if (!canvas || !dims) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
-      const img = new Image();
-      img.onload = () => {
+      const drawing = parseDrawing(data);
+      const draw = () => {
         const dpr = window.devicePixelRatio || 1;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, dims.w, dims.h);
-        ctx.drawImage(img, 0, 0, dims.w, dims.h);
+        renderDrawing(ctx, drawing, dims.w, dims.h, draw);
       };
-      img.src = data;
+      draw();
     }, []);
 
     // insertImage: adds image to the page images layer (40% width, centered)
@@ -790,19 +752,25 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
       if (!ctx) return;
       const el = new Image();
       el.onload = () => {
-        undoStack.current = [...undoStack.current, canvas.toDataURL('image/png')].slice(-MAX_UNDO_HISTORY);
+        // A locked image becomes part of the drawing: merge the drawing and
+        // the image into its picture layer once (a rare action).
+        undoStack.current = [...undoStack.current, drawingRef.current].slice(-MAX_UNDO_HISTORY);
         redoStack.current = [];
+        paint();
         ctx.save();
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = 1;
         ctx.drawImage(el, img.x * dims.w, img.y * dims.h, img.width * dims.w, img.height * dims.h);
         ctx.restore();
-        emitDrawing(canvas.toDataURL('image/png'));
+        const base = canvas.toDataURL('image/png');
+        getBaseImage(base); // start decoding for later repaints; the canvas already shows it
+        drawingRef.current = { v: 1, base, strokes: [] };
+        emitDrawing(serializeDrawing(drawingRef.current));
       };
       el.src = img.src;
       setSelectedImageId(null);
       onSavePageImagesRef.current?.(imgs.filter((i) => i.id !== selId));
-    }, [emitDrawing]);
+    }, [emitDrawing, paint]);
 
     const handleDeleteImage = useCallback(() => {
       const selId = selectedImageIdRef.current;

@@ -8,6 +8,7 @@ import { Mic, Plus, Square } from 'lucide-react';
 import TextNotesLayer from './TextNotesLayer';
 import type { RoomStrokePayload } from '@/lib/supabase/db';
 import { clampZoom } from './PDFViewer';
+import { compactDrawing, compactPoints, EMPTY_DRAWING, parseDrawing, renderDrawing, serializeDrawing, withStroke, type StrokeTool, type VectorDrawing } from '@/lib/vectorDrawing';
 import {
   createTwoFingerGestureState,
   handleTwoFingerPanZoom,
@@ -303,6 +304,24 @@ const ScrollPageItem = memo(function ScrollPageItem({
   // stays anchored at the line's start during continueDraw (rubber-band).
   const lineEndPosRef = useRef<{ x: number; y: number } | null>(null);
 
+  // PDF pages (workspace): the drawing as strokes (lib/vectorDrawing). The
+  // canvas shows exactly this; saves send it serialized. `lastEmittedRef` is
+  // what this page last saved, so our own save coming back through props
+  // doesn't wipe and reload the canvas (that caused a one-frame flicker).
+  const drawingRef = useRef<VectorDrawing>(EMPTY_DRAWING);
+  const lastEmittedRef = useRef<string | undefined>(undefined);
+  const lastEmittedBlankRef = useRef<string | undefined>(undefined);
+  const paintDrawing = useCallback(() => {
+    function run() {
+      const ctx = drawCanvasRef.current?.getContext('2d');
+      const dims = canvasDimsRef.current;
+      if (!ctx || !dims) return;
+      const drawing = drawingRef.current;
+      renderDrawing(ctx, drawing, dims.w, dims.h, () => { if (drawingRef.current === drawing && !isDrawing.current) run(); });
+    }
+    run();
+  }, []);
+
   // Stroke-event mode is opt-in: when both a strokes prop and the completion
   // callback are passed, this page item uses the stroke-event render path
   // instead of the PNG-snapshot path. Workspace callers leave both undefined.
@@ -430,11 +449,18 @@ const ScrollPageItem = memo(function ScrollPageItem({
     if (!drawCanvas) return;
     const dpr = window.devicePixelRatio || 1;
     const { w, h } = cssDims;
+    const width = Math.round(w * dpr), height = Math.round(h * dpr);
+    const sameSize = drawCanvas.width === width && drawCanvas.height === height
+      && canvasDimsRef.current?.w === w && canvasDimsRef.current?.h === h;
+    // Our own save coming back: the canvas already shows it.
+    if (!strokeMode && sameSize && savedDrawing === lastEmittedRef.current) return;
     canvasDimsRef.current = { w, h };
-    drawCanvas.width = Math.round(w * dpr);
-    drawCanvas.height = Math.round(h * dpr);
-    drawCanvas.style.width = `${w}px`;
-    drawCanvas.style.height = `${h}px`;
+    if (!sameSize) {
+      drawCanvas.width = width;
+      drawCanvas.height = height;
+      drawCanvas.style.width = `${w}px`;
+      drawCanvas.style.height = `${h}px`;
+    }
     const ctx = drawCanvas.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
@@ -448,10 +474,10 @@ const ScrollPageItem = memo(function ScrollPageItem({
           appliedStrokeIdsRef.current.add(s.id);
         }
       }
-    } else if (savedDrawing) {
-      const img = new Image();
-      img.onload = () => ctx.drawImage(img, 0, 0, w, h);
-      img.src = savedDrawing;
+    } else {
+      lastEmittedRef.current = savedDrawing;
+      drawingRef.current = parseDrawing(savedDrawing);
+      paintDrawing();
     }
     isDrawing.current = false;
     lastPos.current = null;
@@ -470,14 +496,22 @@ const ScrollPageItem = memo(function ScrollPageItem({
     const dpr = window.devicePixelRatio || 1;
     const w = containerWidth * zoom;
     const h = w * 1.414;
+    const width = Math.round(w * dpr), height = Math.round(h * dpr);
+    const sameSize = drawCanvas.width === width && drawCanvas.height === height
+      && canvasDimsRef.current?.w === w && canvasDimsRef.current?.h === h;
+    // Our own save coming back: the canvas already shows it (no flicker).
+    if (!strokeMode && sameSize && savedBlankDrawing === lastEmittedBlankRef.current) return;
     canvasDimsRef.current = { w, h };
-    drawCanvas.width = Math.round(w * dpr);
-    drawCanvas.height = Math.round(h * dpr);
-    drawCanvas.style.width = `${w}px`;
-    drawCanvas.style.height = `${h}px`;
+    if (!sameSize) {
+      drawCanvas.width = width;
+      drawCanvas.height = height;
+      drawCanvas.style.width = `${w}px`;
+      drawCanvas.style.height = `${h}px`;
+    }
     const ctx = drawCanvas.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    lastEmittedBlankRef.current = savedBlankDrawing;
     if (strokeMode) {
       appliedStrokeIdsRef.current = new Set();
       if (strokes && strokes.length > 0) {
@@ -535,12 +569,27 @@ const ScrollPageItem = memo(function ScrollPageItem({
   const saveCanvas = useCallback(() => {
     const drawCanvas = drawCanvasRef.current;
     if (!drawCanvas) return;
-    if (vp.type === 'pdf') {
-      onSavePageDrawing(document.id, vp.pdfPage, drawCanvas.toDataURL('image/png'));
-    } else if (vp.type === 'blank' && onSaveBlankDrawing) {
-      onSaveBlankDrawing(vp.blankPage.id, drawCanvas.toDataURL('image/png'));
+    if (vp.type === 'blank' && onSaveBlankDrawing) {
+      // Blank pages still save a picture of the page.
+      const data = drawCanvas.toDataURL('image/png');
+      lastEmittedBlankRef.current = data;
+      onSaveBlankDrawing(vp.blankPage.id, data);
     }
-  }, [document.id, onSavePageDrawing, onSaveBlankDrawing, vp]);
+  }, [onSaveBlankDrawing, vp]);
+
+  // PDF pages: add the finished stroke to the drawing and save it.
+  const commitPdfStroke = (strokeTool: StrokeTool, points: Array<{ x: number; y: number }>) => {
+    const dims = canvasDimsRef.current;
+    if (vp.type !== 'pdf' || !dims || points.length === 0) return;
+    const pts = compactPoints(points);
+    if (pts.length < 2) return;
+    const next = withStroke(drawingRef.current, { tool: strokeTool, penType, color, size: strokeSize, w: dims.w, h: dims.h, pts });
+    drawingRef.current = compactDrawing(next, dims.w, dims.h, window.devicePixelRatio || 1);
+    paintDrawing();
+    const data = serializeDrawing(drawingRef.current);
+    lastEmittedRef.current = data;
+    onSavePageDrawing(document.id, vp.pdfPage, data);
+  };
 
   const startDraw = (pos: { x: number; y: number }) => {
     if (tool === 'text') return;
@@ -549,14 +598,12 @@ const ScrollPageItem = memo(function ScrollPageItem({
     if (!drawCanvas || !ctx || !canvasDimsRef.current) return;
     isDrawing.current = true;
     lastPos.current = pos;
-    if (strokeMode) {
-      // Begin a new stroke event. `id` is a stable client uuid so dedup-by-id
-      // works whether the stroke arrives at other clients via realtime or via
-      // the reconnect-reconciliation DB fetch.
-      currentStrokeIdRef.current = crypto.randomUUID();
-      currentStrokePointsRef.current = [{ x: pos.x, y: pos.y }];
-      lineEndPosRef.current = null;
-    }
+    // Points of this stroke: room stroke events, and PDF pages' saved strokes.
+    // `id` is a stable client uuid so room dedup-by-id works whether the stroke
+    // arrives at other clients via realtime or via the reconnect fetch.
+    if (strokeMode) currentStrokeIdRef.current = crypto.randomUUID();
+    currentStrokePointsRef.current = [{ x: pos.x, y: pos.y }];
+    lineEndPosRef.current = null;
     if (tool === 'line') {
       // Snapshot the pre-line canvas; continueDraw will restore it before
       // each rubber-band redraw. Skip the starting dot so an unmoved click
@@ -588,7 +635,7 @@ const ScrollPageItem = memo(function ScrollPageItem({
       ctx.lineTo(pos.x, pos.y);
       ctx.stroke();
       ctx.restore();
-      if (strokeMode) lineEndPosRef.current = { x: pos.x, y: pos.y };
+      lineEndPosRef.current = { x: pos.x, y: pos.y };
       return;
     }
     ctx.save();
@@ -599,7 +646,7 @@ const ScrollPageItem = memo(function ScrollPageItem({
     ctx.stroke();
     ctx.restore();
     lastPos.current = pos;
-    if (strokeMode) currentStrokePointsRef.current.push({ x: pos.x, y: pos.y });
+    currentStrokePointsRef.current.push({ x: pos.x, y: pos.y });
   };
 
   const stopDraw = () => {
@@ -668,6 +715,18 @@ const ScrollPageItem = memo(function ScrollPageItem({
       lineEndPosRef.current = null;
       return;
     }
+    if (vp.type === 'pdf') {
+      const start = currentStrokePointsRef.current[0];
+      const points = tool === 'line'
+        ? (start ? [start, lineEndPosRef.current ?? start] : [])
+        : currentStrokePointsRef.current.slice();
+      currentStrokePointsRef.current = [];
+      lineEndPosRef.current = null;
+      if (tool === 'pen' || tool === 'eraser' || tool === 'line') commitPdfStroke(tool, points);
+      return;
+    }
+    currentStrokePointsRef.current = [];
+    lineEndPosRef.current = null;
     saveCanvas();
   };
 
