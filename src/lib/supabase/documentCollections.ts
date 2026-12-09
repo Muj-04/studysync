@@ -56,9 +56,31 @@ export async function executeDocumentWrite(entry: DocumentWrite): Promise<number
   if (!Number.isSafeInteger(revision) || revision < 0) throw new Error('Missing document write acknowledgement; retry will use the same operation ID.');
   return revision;
 }
+/**
+ * Owner for staging a write. Staging only touches this browser's outbox, so it
+ * must not need the network: a save made while offline has to be queued (and
+ * retried later), not dropped into a recovery copy. The session stored in this
+ * browser is enough here; the server identity is checked again by
+ * assertDocumentOwner() right before the write is sent.
+ */
+export async function localDocumentOwner(expectedOwner?: string): Promise<string> {
+  let sessionUser: string | null = null;
+  try {
+    const { data: { session } } = await createClient().auth.getSession();
+    sessionUser = session?.user?.id ?? null;
+  } catch { sessionUser = null; }
+  if (sessionUser) {
+    if (expectedOwner && sessionUser !== expectedOwner) throw new Error('The account changed before document synchronization finished.');
+    return sessionUser;
+  }
+  // No readable session (for example an expired token that cannot refresh while
+  // offline). The caller's owner is the account that made the edit.
+  if (expectedOwner) return expectedOwner;
+  return documentOwner();
+}
 /** Durable capture happens before queueing; retries preserve identity, payload and baseline. */
 export async function writeDocumentCollection(collection: DocumentCollection, documentId: string, rows: unknown[], pageKey: string | null = null, expectedOwner?: string): Promise<void> {
-  const ownerId = await documentOwner(expectedOwner);
+  const ownerId = await localDocumentOwner(expectedOwner);
   const generation = knownDocumentGeneration(ownerId, documentId) ?? 'unknown';
   const scope: DocumentScope = { ownerId, documentId, generation, collection, pageKey: pageKey ?? '' };
   const observed = snapshots.get(snapshotKey(ownerId, documentId, generation, collection));
@@ -87,9 +109,13 @@ export async function writeDocumentCollection(collection: DocumentCollection, do
     }
   });
 }
+/** Fired after a retry pass so open documents re-read the cloud and drop safety copies it now holds. */
+export const DOCUMENT_WRITES_RETRIED_EVENT = 'studysync:document-writes-retried';
 export function retryPendingDocumentWrites(ownerId: string): Promise<void> {
   return retryDocumentWrites(ownerId, executeDocumentWrite, async () => {
     const { data: { user } } = await createClient().auth.getUser();
     return user?.id ?? null;
+  }).finally(() => {
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(DOCUMENT_WRITES_RETRIED_EVENT, { detail: { ownerId } }));
   });
 }
