@@ -15,7 +15,7 @@ import { useTextNotes } from '@/hooks/useTextNotes';
 import { deletePendingDocumentNotes } from '@/lib/documentLocalData';
 import { useEffect, useState, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
 import { adoptMergedDocumentRevision, listDocumentWrites } from '@/lib/documentOutbox';
-import { DOCUMENT_WRITES_RETRIED_EVENT } from '@/lib/supabase/documentCollections';
+import { DOCUMENT_WRITES_RETRIED_EVENT, retryPendingDocumentWrites } from '@/lib/supabase/documentCollections';
 import {
   BookOpen, X, PanelLeft, PanelRight,
   ChevronUp, Search, CheckCircle, Users, Share2,
@@ -393,6 +393,24 @@ export default function WorkspacePage() {
     };
     window.addEventListener(DOCUMENT_WRITES_RETRIED_EVENT, onRetried);
     return () => window.removeEventListener(DOCUMENT_WRITES_RETRIED_EVENT, onRetried);
+  }, [userId, activeDocumentId]);
+
+  // Safety net: an edit queued as "blocked" (no cloud revision yet, e.g. made
+  // in the first second after opening a new document, before it was
+  // registered) is only sent after a later read of the document. While the
+  // open document has one, read it again every few seconds. Stops once
+  // nothing is blocked.
+  useEffect(() => {
+    if (!userId || !activeDocumentId) return;
+    const timer = window.setInterval(() => {
+      if (navigator.onLine === false) return;
+      if (listDocumentWrites(userId).some(entry => entry.documentId === activeDocumentId && entry.status === 'blocked')) {
+        // Sends what can be sent, then fires the retried event, which reads
+        // the document again (and rebases blocked bookmarks).
+        void retryPendingDocumentWrites(userId).catch(() => {});
+      }
+    }, 5_000);
+    return () => window.clearInterval(timer);
   }, [userId, activeDocumentId]);
 
   // upsertDocument returns the canonical ID (cross-device stable). If it differs
