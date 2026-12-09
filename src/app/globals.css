@@ -359,3 +359,12 @@ button:active:not(:disabled) {
 @media (max-width: 767px) { .app-content { padding-top: 48px; } }
 body[data-fullscreen] .mobile-topbar { display: none !important; }
 @media (max-width: 767px) { body[data-fullscreen] .app-content { padding-top: 0; } }
+
+/* Settings on phones: section links become a scrollable row above the content. */
+@media (max-width: 767px) {
+  .settings-layout { flex-direction: column; height: auto !important; }
+  .settings-nav { width: auto !important; flex-direction: row !important; overflow-x: auto; overflow-y: hidden !important;
+    border-right: none !important; border-bottom: 1px solid var(--border-subtle); padding: 10px 12px !important; }
+  .settings-nav > button { width: auto !important; flex-shrink: 0; white-space: nowrap; }
+  .settings-content { padding: 24px 16px !important; overflow-y: visible !important; }
+}
