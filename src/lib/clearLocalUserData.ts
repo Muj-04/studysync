@@ -1,4 +1,5 @@
 import { clearPendingReopenFile } from './pendingReopenFile';
+import { forgetMyPlan } from './myPlan';
 
 /**
  * Wipe every per-user key from localStorage + IndexedDB at sign-out so
@@ -53,6 +54,9 @@ export async function clearLocalUserData(): Promise<void> {
   } catch {
     // localStorage unavailable (private mode etc.) — best-effort only
   }
+
+  // The plan kept in memory for this page (its device copy went with the keys above).
+  forgetMyPlan();
 
   // IndexedDB pending-file blob
   try {

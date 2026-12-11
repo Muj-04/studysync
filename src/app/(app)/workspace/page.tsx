@@ -1,4 +1,5 @@
 'use client';
+import { useMyPlan } from '@/lib/myPlan';
 import { fetchLibraryDocuments, type LibraryDocument } from '@/lib/supabase/documents';
 import { useDocumentHydrationCommit } from '@/hooks/useDocumentHydrationCommit';
 import { beginDocumentHydration } from '@/lib/documentHydration';
@@ -141,8 +142,8 @@ export default function WorkspacePage() {
   const [userEmail, setUserEmail] = useState('');
   const [userDisplayName, setUserDisplayName] = useState('');
   const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
-  const [userPlan, setUserPlan] = useState<'free' | 'premium' | 'pro'>('free');
-  const [isVip,    setIsVip]    = useState(false);
+  // Shared, remembered on this device: no "Upgrade" flash before the VIP badge.
+  const { plan: userPlan, isVip, known: planKnown } = useMyPlan();
   const [limitModal, setLimitModal] = useState<'documents' | 'room' | 'voice' | null>(null);
 
   // ── Current user (for Supabase sync) ─────────────────────────────────────
@@ -168,8 +169,6 @@ export default function WorkspacePage() {
       const profile = await getProfile();
       setUserDisplayName(profile?.username ?? user?.email?.split('@')[0] ?? '');
       setUserAvatarUrl(profile?.avatarUrl ?? null);
-      if (profile?.plan) setUserPlan(profile.plan as 'free' | 'premium' | 'pro');
-      if (profile?.isVip) setIsVip(true);
       console.log('[StudySync] userId resolved:', uid ?? 'NOT LOGGED IN');
     });
   }, []);
@@ -1417,7 +1416,7 @@ export default function WorkspacePage() {
 
         {/* Right: notifications · collaborators · avatar (+ Upgrade for free) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-          {userPlan === 'free' && !isVip && (
+          {planKnown && userPlan === 'free' && !isVip && (
             <a
               href="/pricing"
               style={{

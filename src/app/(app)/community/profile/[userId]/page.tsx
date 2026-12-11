@@ -1,4 +1,5 @@
 'use client';
+import { useMyPlan } from '@/lib/myPlan';
 import { useEffect, useState, useCallback, use } from 'react';
 import { ArrowLeft, Heart, MessageSquare, Users, UserPlus, UserMinus } from 'lucide-react';
 import {
@@ -116,7 +117,7 @@ export default function ProfilePage({ params }: { params: Promise<{ userId: stri
   const [myEmail, setMyEmail] = useState('');
   const [myDisplayName, setMyDisplayName] = useState('');
   const [myAvatarUrl, setMyAvatarUrl] = useState<string | null>(null);
-  const [myIsVip, setMyIsVip] = useState(false);
+  const { isVip: myIsVip } = useMyPlan();
   const [followPending, setFollowPending] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -127,7 +128,6 @@ export default function ProfilePage({ params }: { params: Promise<{ userId: stri
       const p = await getProfile();
       setMyDisplayName(p?.username ?? user?.email?.split('@')[0] ?? '');
       setMyAvatarUrl(p?.avatarUrl ?? null);
-      if (p?.isVip) setMyIsVip(true);
     });
 
     loadUserPreferences().then((prefs) => {
