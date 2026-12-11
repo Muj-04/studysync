@@ -61,7 +61,7 @@ export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { owner
     const timer = window.setInterval(() => setNow(Date.now()), 2000);
     return () => window.clearInterval(timer);
   }, [waiting]);
-  const problem = hasSaveProblem(items, now);
+  const problem = hasSaveProblem(items, now, typeof navigator !== 'undefined' && navigator.onLine === false);
   // Track when the problem started: render-time state update, as React allows.
   if (problem && problemSince === null) setProblemSince(now);
   if (!problem && problemSince !== null) setProblemSince(null);

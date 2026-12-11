@@ -90,4 +90,6 @@ test('the banner ignores saves that are simply uploading, and shows real problem
   assert.equal(hasSaveProblem([{ pending: [write({ status: 'conflict' })] }], now), true, 'needs recovery');
   assert.equal(hasSaveProblem([{ pending: [write({ status: 'blocked', expectedRevision: null })] }], now), true, 'no known cloud version');
   assert.equal(hasSaveProblem([{ local: { documentId: 'doc', snapshots: {} }, pending: [] }], now), true, 'safety copy not being uploaded');
+  assert.equal(hasSaveProblem([{ pending: [write()] }], now, true), true, 'offline with saves waiting');
+  assert.equal(hasSaveProblem([], now, true), false, 'offline with nothing waiting');
 });
