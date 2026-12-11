@@ -4,7 +4,7 @@ const {loadSource}=require('./load-source.cjs');
 function fixture(data=new Map()){let writable=true;const out=loadSource('src/lib/documentOutbox.ts',{'@/lib/storage':{storageKeys:prefix=>[...data.keys()].filter(k=>k.startsWith(prefix)),storageRemove:k=>data.delete(k),storageGet:k=>structuredClone(data.get(k)??null),storageSet:(k,v)=>{if(!writable)return false;data.set(k,structuredClone(v));return true;}}});return {...out,data,failStorage:()=>writable=false};}
 const scope={ownerId:'A',documentId:'doc',generation:'gen',collection:'drawings',pageKey:'1'};
 test('unknown baseline remains blocked after newer cloud snapshot',()=>{const f=fixture();const e=f.stageDocumentWrite(scope,[{data:'mine'}]);f.observeDocumentCollection(scope,9);assert.equal(f.listDocumentWrites('A')[0].expectedRevision,null);assert.equal(e.status,'blocked');});
-test('delayed acknowledgement keeps newer payload and advances only local successor',()=>{const f=fixture();f.observeDocumentCollection(scope,3);const first=f.stageDocumentWrite(scope,[{data:'first'}]);const second=f.stageDocumentWrite(scope,[{data:'second'}]);f.observeDocumentCollection(scope,30);f.acknowledgeDocumentWrite(first,4);const pending=f.listDocumentWrites('A');assert.equal(pending.length,1);assert.equal(pending[0].writeId,second.writeId);assert.equal(pending[0].expectedRevision,4);assert.deepEqual(pending[0].rows,[{data:'second'}]);});
+test('delayed acknowledgement keeps newer payload and advances only local successor',()=>{const f=fixture();f.observeDocumentCollection(scope,3);const first=f.stageDocumentWrite(scope,[{data:'first'}]);f.markDocumentWriteInFlight(first.writeId);const second=f.stageDocumentWrite(scope,[{data:'second'}]);f.observeDocumentCollection(scope,30);f.acknowledgeDocumentWrite(first,4);f.releaseDocumentWriteInFlight(first.writeId);const pending=f.listDocumentWrites('A');assert.equal(pending.length,1);assert.equal(pending[0].writeId,second.writeId);assert.equal(pending[0].expectedRevision,4);assert.deepEqual(pending[0].rows,[{data:'second'}]);});
 test('account switches cancel replay before next write and never expose other account',async()=>{const f=fixture();f.observeDocumentCollection(scope,0);f.stageDocumentWrite(scope,[1]);f.stageDocumentWrite({...scope,pageKey:'2'},[2]);let owner='A';let calls=0;await f.retryDocumentWrites('A',async()=>{calls++;owner='B';return 1;},async()=>owner);assert.equal(calls,1);assert.deepEqual(f.listDocumentWrites('B'),[]);assert.equal(f.listDocumentWrites('A').length,2);});
 test('remote deletion retains payload and prevents automatic replay',async()=>{const f=fixture();f.observeDocumentCollection(scope,1);f.stageDocumentWrite(scope,[{data:'keep'}]);f.cancelDocumentWrites('A','doc','Document deleted');let calls=0;await f.retryDocumentWrites('A',async()=>{calls++;return 2;},async()=> 'A');assert.equal(calls,0);assert.deepEqual(f.listDocumentWrites('A')[0].rows,[{data:'keep'}]);});
 test('a write that does not fit in storage is kept in memory and still sent',async()=>{const f=fixture();f.observeDocumentCollection(scope,2);f.failStorage();const entry=f.stageDocumentWrite(scope,[{ink:'big'}]);assert.equal(f.hasMemoryOnlyDocumentWrites('A'),true,'the panel can warn that only memory holds it');assert.deepEqual(f.listDocumentWrites('A').map(e=>e.writeId),[entry.writeId]);const sent=[];await f.retryDocumentWrites('A',async e=>{sent.push(e);return 3;},async()=>'A');assert.equal(sent.length,1);assert.deepEqual(sent[0].rows,[{ink:'big'}]);assert.equal(sent[0].expectedRevision,2);assert.equal(f.listDocumentWrites('A').length,0,'acknowledged and cleared');assert.equal(f.hasMemoryOnlyDocumentWrites('A'),false);});
@@ -35,8 +35,10 @@ test('a reloaded tab cannot treat a persisted baseline as an observed snapshot',
 test('another tab can replay a saved writer chain without rebasing its own editor', async () => {
   const data = new Map(); const source = fixture(data); const retrying = fixture(data);
   source.observeDocumentCollection(scope, 3); retrying.observeDocumentCollection(scope, 3);
-  source.stageDocumentWrite(scope, [{ content: 'first' }]);
+  const first = source.stageDocumentWrite(scope, [{ content: 'first' }]);
+  source.markDocumentWriteInFlight(first.writeId); // first was on its way when the next stroke came
   const second = source.stageDocumentWrite(scope, [{ content: 'second' }]);
+  source.releaseDocumentWriteInFlight(first.writeId);
   await retrying.retryDocumentWrites('A', async () => 4, async () => 'A');
   assert.equal(retrying.listDocumentWrites('A').find(write => write.writeId === second.writeId).expectedRevision, 4);
   assert.equal(retrying.stageDocumentWrite(scope, [{ content: 'stale peer' }]).expectedRevision, 3);
@@ -162,4 +164,59 @@ test('pre-registration writes wait while the collection has not been read yet', 
   await f.retryDocumentWrites('A', async (entry) => { sent.push(entry); return 1; }, async () => 'A');
   assert.equal(sent.length, 0);
   assert.equal(f.listDocumentWrites('A')[0].status, 'blocked');
+});
+
+test('a newer save replaces queued saves for the same page that are not being sent yet', () => {
+  const f = fixture(); f.observeDocumentCollection(scope, 3);
+  f.stageDocumentWrite(scope, [{ ink: 1 }]); f.stageDocumentWrite(scope, [{ ink: 2 }]);
+  const last = f.stageDocumentWrite(scope, [{ ink: 3 }]);
+  const other = f.stageDocumentWrite({ ...scope, pageKey: '2' }, [{ ink: 'page 2' }]);
+  const pending = f.listDocumentWrites('A');
+  assert.deepEqual(pending.map(write => write.writeId), [last.writeId, other.writeId], 'one save per page');
+  assert.deepEqual(pending[0].rows, [{ ink: 3 }]);
+  assert.equal(pending[0].expectedRevision, 3, 'keeps the baseline of the saves it replaced');
+});
+test('a save already being sent is never replaced; the next one waits behind it', async () => {
+  const f = fixture(); f.observeDocumentCollection(scope, 3);
+  const first = f.stageDocumentWrite(scope, [{ ink: 1 }]);
+  f.markDocumentWriteInFlight(first.writeId);
+  f.stageDocumentWrite(scope, [{ ink: 2 }]);
+  const last = f.stageDocumentWrite(scope, [{ ink: 3 }]);
+  assert.deepEqual(f.listDocumentWrites('A').map(write => write.writeId), [first.writeId, last.writeId]);
+  f.acknowledgeDocumentWrite(first, 4); f.releaseDocumentWriteInFlight(first.writeId);
+  const [next] = f.listDocumentWrites('A');
+  assert.equal(next.writeId, last.writeId); assert.equal(next.expectedRevision, 4);
+  const sent = [];
+  await f.retryDocumentWrites('A', async write => { sent.push(write.rows); return 5; }, async () => 'A');
+  assert.deepEqual(sent, [[{ ink: 3 }]]);
+  assert.equal(f.listDocumentWrites('A').length, 0);
+});
+test('a replay in progress keeps its write even if a new stroke is saved meanwhile', async () => {
+  const f = fixture(); f.observeDocumentCollection(scope, 3);
+  const first = f.stageDocumentWrite(scope, [{ ink: 1 }]);
+  let resolveOwner; const ownerChecked = new Promise(resolve => { resolveOwner = resolve; });
+  const sent = [];
+  const replay = f.retryDocumentWrites('A', async write => { sent.push(write.writeId); return 4; }, async () => { await ownerChecked; return 'A'; });
+  await new Promise(setImmediate);
+  const second = f.stageDocumentWrite(scope, [{ ink: 2 }]); // arrives while the replay checks the account
+  resolveOwner(); await replay;
+  assert.deepEqual(sent, [first.writeId], 'the write chosen for sending was not dropped under it');
+  const [left] = f.listDocumentWrites('A');
+  assert.equal(left.writeId, second.writeId); assert.equal(left.expectedRevision, 4);
+});
+test('a failed send stays visible after newer strokes replace it', async () => {
+  const f = fixture(); f.observeDocumentCollection(scope, 3);
+  f.stageDocumentWrite(scope, [{ ink: 1 }]);
+  await f.retryDocumentWrites('A', async () => { throw Error('offline'); }, async () => 'A');
+  const replaced = f.stageDocumentWrite(scope, [{ ink: 2 }]);
+  const [pending] = f.listDocumentWrites('A');
+  assert.equal(pending.writeId, replaced.writeId);
+  assert.equal(pending.error, 'offline');
+});
+test('saves from another tab are never replaced by this tab', () => {
+  const data = new Map(); const tabA = fixture(data); const tabB = fixture(data);
+  tabA.observeDocumentCollection(scope, 3); tabB.observeDocumentCollection(scope, 3);
+  const fromA = tabA.stageDocumentWrite(scope, [{ ink: 'A' }]);
+  const fromB = tabB.stageDocumentWrite(scope, [{ ink: 'B' }]);
+  assert.deepEqual(tabB.listDocumentWrites('A').map(write => write.writeId), [fromA.writeId, fromB.writeId]);
 });
