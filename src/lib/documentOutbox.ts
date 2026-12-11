@@ -34,6 +34,11 @@ export function hasMemoryOnlyDocumentWrites(ownerId: string): boolean {
   return [...memoryOnly.keys()].some(k => k.startsWith(p) && !k.endsWith(':attempt'));
 }
 const active = new Map<string, Promise<void>>();
+// Writes being sent right now. A newer save may replace a queued write for the
+// same page, but never one already on its way to the server.
+const inFlight = new Set<string>();
+export function markDocumentWriteInFlight(writeId: string): void { inFlight.add(writeId); }
+export function releaseDocumentWriteInFlight(writeId: string): void { inFlight.delete(writeId); }
 // Revisions belong to the editor that observed them, not the shared browser.
 const writerId = crypto.randomUUID();
 const observedRevisions = new Map<string, number>();
@@ -144,6 +149,24 @@ export function stageDocumentWrite(scope: DocumentScope, rows: unknown[]): Docum
     ...(revision === null ? { error: 'No observed cloud revision. Export or create a recovery copy.' } : {}),
   };
   persist(entryKey(entry), entry);
+  // Every write replaces its whole scope, so this one makes older queued writes
+  // from this editor for the same scope redundant: sending them would only
+  // repeat work (one upload per pen stroke). Drop those not yet being sent.
+  // This entry already carries their baseline, so nothing is lost; other
+  // tabs' writes and writes needing recovery are left alone.
+  if (entry.status === 'pending') {
+    let carriedError: string | undefined;
+    for (const older of writes) {
+      if (older.status !== 'pending' || older.writerId !== writerId || inFlight.has(older.writeId) || scopeKey(older) !== scopeKey(entry)) continue;
+      if (older.error !== undefined) carriedError = older.error;
+      storageRemove(`${entryKey(older)}:attempt`);
+      storageRemove(entryKey(older));
+    }
+    // Keep a failed send visible (offline, server error) until a send succeeds,
+    // instead of hiding it each time a newer stroke replaces the failed write.
+    if (carriedError !== undefined && entry.error === undefined) { entry.error = carriedError; persist(entryKey(entry), entry); }
+    notify();
+  }
   return entry;
 }
 export function acknowledgeDocumentWrite(entry: DocumentWrite, revision: number): void {
@@ -263,18 +286,21 @@ export function retryDocumentWrites(ownerId: string, execute: (entry: DocumentWr
       }
       if (entry.status !== 'pending') continue;
       if (nextDocumentWrite(entry)?.writeId !== entry.writeId) continue;
-      if (await currentOwner() !== ownerId) return;
+      inFlight.add(entry.writeId);
       try {
-        persist(`${entryKey(entry)}:attempt`, Date.now());
-        attempts++;
-        const revision = await execute(entry);
         if (await currentOwner() !== ownerId) return;
-        acknowledgeDocumentWrite(entry, revision);
-      } catch (error) {
-        if (await currentOwner() !== ownerId) return;
-        const code = (error as { code?: string }).code;
-        failDocumentWrite(entry, error, code === 'DOCUMENT_CONFLICT' || code === 'DOCUMENT_DELETED' || code === 'DOCUMENT_GENERATION_MISMATCH');
-      }
+        try {
+          persist(`${entryKey(entry)}:attempt`, Date.now());
+          attempts++;
+          const revision = await execute(entry);
+          if (await currentOwner() !== ownerId) return;
+          acknowledgeDocumentWrite(entry, revision);
+        } catch (error) {
+          if (await currentOwner() !== ownerId) return;
+          const code = (error as { code?: string }).code;
+          failDocumentWrite(entry, error, code === 'DOCUMENT_CONFLICT' || code === 'DOCUMENT_DELETED' || code === 'DOCUMENT_GENERATION_MISMATCH');
+        }
+      } finally { inFlight.delete(entry.writeId); }
       if (attempts >= 20) break;
     }
   })().finally(() => { active.delete(ownerId); });

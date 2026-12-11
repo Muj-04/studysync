@@ -10,18 +10,17 @@ import { discardRecoveryAudio, readRecoveryAudio } from '@/lib/recoveryAudio';
 import { assertDocumentOwner } from '@/lib/supabase/documentProtocol';
 import { retryPendingDocumentWrites } from '@/lib/supabase/documentCollections';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { hasSaveProblem } from '@/lib/saveProblem';
 
-/** How long changes must stay unsaved before the banner shows. */
+/** How long a save problem must last before the banner shows. */
 const SHOW_AFTER_MS = 4000;
-
 export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { ownerId: string | null; voiceNotes: VoiceNote[]; openCopy: (file: File, id: string) => Promise<unknown> }) {
   const { t } = useLanguage();
-  const [listing, setListing] = useState<{ ownerId: string | null; memoryOnly?: boolean; since?: number; items: { id: string; local?: LocalDocumentRecovery; pending: DocumentWrite[] }[] }>({ ownerId: null, items: [] });
-  // Every edit is "not saved" for the moment its save is on the way. Showing
-  // the banner then made it flash on every stroke and pushed the page down
-  // and back. Only show it if changes are still unsaved after a few seconds
-  // (or right away when the user has to act: a conflict, or storage full).
-  const [readySince, setReadySince] = useState<number | null>(null);
+  const [listing, setListing] = useState<{ ownerId: string | null; memoryOnly?: boolean; items: { id: string; local?: LocalDocumentRecovery; pending: DocumentWrite[] }[] }>({ ownerId: null, items: [] });
+  // When the current save problem started (null: none). Re-checked every two
+  // seconds while anything is waiting, so a save that gets stuck is noticed.
+  const [problemSince, setProblemSince] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const items = listing.ownerId === ownerId ? listing.items : [];
   const memoryOnly = listing.ownerId === ownerId && listing.memoryOnly === true;
   const lifetime = useRef({ ownerId, active: false });
@@ -36,8 +35,8 @@ export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { owner
     const token = { ownerId, active: true }; lifetime.current = token;
     const refresh = () => { if (active) { try {
       const nextItems = recoveryDocumentIds(ownerId).map(id => ({ id, local: listLocalDocumentRecovery(ownerId).find(entry => entry.documentId === id), pending: listDocumentWrites(ownerId).filter(entry => entry.documentId === id) }));
-      setListing(prev => ({ ownerId, memoryOnly: hasMemoryOnlyDocumentWrites(ownerId) || hasMemoryOnlyRecovery(ownerId), items: nextItems,
-        since: nextItems.length === 0 ? undefined : (prev.ownerId === ownerId && prev.since !== undefined ? prev.since : Date.now()) }));
+      setListing({ ownerId, memoryOnly: hasMemoryOnlyDocumentWrites(ownerId) || hasMemoryOnlyRecovery(ownerId), items: nextItems });
+      setNow(Date.now());
     } catch (error) { setMessage(String(error)); } } };
     const retry = () => { void retryPendingDocumentWrites(ownerId).catch(error => { if (active) setMessage(String(error)); }); refresh(); };
     refresh(); retry();
@@ -56,16 +55,19 @@ export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { owner
     }, 30_000);
     return () => { active = false; token.active = false; unsubscribe(); unsubscribeLocal(); window.removeEventListener('online', retry); window.removeEventListener('storage', refresh); document.removeEventListener('visibilitychange', onVisible); window.clearInterval(timer); };
   }, [ownerId]);
+  const waiting = items.length > 0;
   useEffect(() => {
-    const since = listing.since;
-    if (since === undefined) return;
-    const timer = window.setTimeout(() => setReadySince(since), Math.max(0, since + SHOW_AFTER_MS - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [listing.since]);
-  const since = listing.ownerId === ownerId ? listing.since : undefined;
+    if (!waiting) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 2000);
+    return () => window.clearInterval(timer);
+  }, [waiting]);
+  const problem = hasSaveProblem(items, now);
+  // Track when the problem started: render-time state update, as React allows.
+  if (problem && problemSince === null) setProblemSince(now);
+  if (!problem && problemSince !== null) setProblemSince(null);
   const needsAction = memoryOnly || items.some(item => item.pending.some(entry => entry.status === 'conflict'));
   if (!ownerId || dismissed || items.length === 0) return null;
-  if (!needsAction && (since === undefined || readySince !== since)) return null;
+  if (!needsAction && (problemSince === null || now - problemSince < SHOW_AFTER_MS)) return null;
   const owner = ownerId;
   const action = async (run: () => Promise<string>) => {
     const token = lifetime.current;

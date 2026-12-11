@@ -129,3 +129,16 @@ test('clear before the initial fetch completes rejects its stale drawing snapsho
   assert.equal(hook.getDrawing('doc', 1), undefined);
   assert.equal(hook.getDrawing('other', 1), 'unrelated');
 });
+
+test('a burst of strokes on one page is uploaded once, after a short pause', async () => {
+  const h = documentDomainFixture(); await h.prepare('doc', 'drawings', [{ page_key: '1', canvas_data: 'old' }]);
+  const before = h.calls.length;
+  const saves = [];
+  for (let i = 1; i <= 5; i++) { saves.push(h.api.saveDrawing('doc', '1', `stroke ${i}`)); await new Promise(resolve => setTimeout(resolve, 50)); }
+  await new Promise(setImmediate);
+  assert.equal(h.calls.length, before, 'nothing is sent while still drawing');
+  await Promise.all(saves);
+  const writes = h.calls.slice(before);
+  assert.equal(writes.length, 1, 'one upload for the whole burst');
+  assert.deepEqual(writes[0].args.p_rows, [{ canvas_data: 'stroke 5' }]);
+});
