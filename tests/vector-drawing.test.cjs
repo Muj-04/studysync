@@ -41,10 +41,10 @@ test('withStroke does not change the earlier state (undo relies on that)', () =>
   assert.equal(after.strokes.length, 2);
 });
 
-test('points are rounded to 0.1 px, near-duplicates dropped, the last point kept', () => {
-  assert.deepEqual(V.compactPoints([{ x: 1.234, y: 5.678 }]), [1.2, 5.7]);
+test('points are rounded to 0.5 px (the stored precision), near-duplicates dropped, the last point kept', () => {
+  assert.deepEqual(V.compactPoints([{ x: 1.234, y: 5.678 }]), [1, 5.5]);
   assert.deepEqual(V.compactPoints([{ x: 0, y: 0 }, { x: 0.2, y: 0.2 }, { x: 0.3, y: 0.1 }, { x: 10, y: 10 }]), [0, 0, 10, 10]);
-  assert.deepEqual(V.compactPoints([{ x: 0, y: 0 }, { x: 0.2, y: 0 }]), [0, 0, 0.2, 0], 'a short last segment is kept');
+  assert.deepEqual(V.compactPoints([{ x: 0, y: 0 }, { x: 0.4, y: 0 }]), [0, 0, 0.5, 0], 'a short last segment is kept');
   assert.deepEqual(V.compactPoints([{ x: 5, y: 5 }, { x: 5, y: 5 }]), [5, 5], 'a tap is a single point (a dot)');
   assert.deepEqual(V.compactPoints([]), []);
 });
@@ -99,4 +99,32 @@ test('render draws every stroke in order after clearing, synchronously', () => {
 test('compactDrawing leaves normal drawings alone', () => {
   const d = { v: 1, strokes: [stroke()] };
   assert.equal(V.compactDrawing(d, 800, 1000), d);
+});
+
+test('stored points are half-pixel steps from the previous point, and read back exactly', () => {
+  assert.deepEqual(V.encodePoints([10, 20, 10.5, 21, 9, 21]), [20, 40, 1, 2, -3, 0]);
+  assert.deepEqual(V.decodePoints([20, 40, 1, 2, -3, 0]), [10, 20, 10.5, 21, 9, 21]);
+  const d = { v: 1, strokes: [stroke({ pts: [100.5, 200, 101, 202.5, 140, 150] })] };
+  const text = V.serializeDrawing(d);
+  assert.ok(text.includes('"d":['), 'stored as d');
+  assert.ok(!text.includes('"pts"'), 'not stored as absolute points');
+  assert.deepEqual(V.parseDrawing(text).strokes[0].pts, [100.5, 200, 101, 202.5, 140, 150]);
+});
+
+test('drawings saved with absolute points still read back', () => {
+  const text = JSON.stringify({ v: 1, strokes: [stroke({ pts: [10, 10, 20, 20] })] });
+  assert.deepEqual(V.parseDrawing(text).strokes[0].pts, [10, 10, 20, 20]);
+});
+
+test('size: a 300-point stroke is about 1.5 KB, and a busy page of 150 such strokes fits under the cap', () => {
+  const longStroke = () => {
+    const pts = []; let x = 100, y = 100;
+    for (let j = 0; j < 300; j++) { x += 2 + Math.sin(j / 3) * 3; y += Math.cos(j / 4) * 3; pts.push({ x, y }); }
+    return stroke({ pts: V.compactPoints(pts) });
+  };
+  const one = V.serializeDrawing({ v: 1, strokes: [longStroke()] }).length;
+  assert.ok(one < 2000, `one 300-point stroke: ${one} chars`);
+  const page = V.serializeDrawing({ v: 1, strokes: Array.from({ length: 150 }, longStroke) }).length;
+  assert.ok(page < V.MAX_VECTOR_DRAWING_CHARS, `150 strokes: ${page} chars`);
+  assert.equal(V.MAX_VECTOR_DRAWING_CHARS, 250000);
 });

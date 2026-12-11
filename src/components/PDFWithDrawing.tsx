@@ -751,7 +751,11 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       const el = new Image();
-      el.onload = () => {
+      el.onload = function lock() {
+        // An older picture drawing still loading isn't on the canvas yet:
+        // merging now would leave it out. Wait for it, then merge.
+        const base = drawingRef.current.base;
+        if (base && !getBaseImage(base)) { getBaseImage(base, lock); return; }
         // A locked image becomes part of the drawing: merge the drawing and
         // the image into its picture layer once (a rare action).
         undoStack.current = [...undoStack.current, drawingRef.current].slice(-MAX_UNDO_HISTORY);
@@ -762,9 +766,9 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
         ctx.globalAlpha = 1;
         ctx.drawImage(el, img.x * dims.w, img.y * dims.h, img.width * dims.w, img.height * dims.h);
         ctx.restore();
-        const base = canvas.toDataURL('image/png');
-        getBaseImage(base); // start decoding for later repaints; the canvas already shows it
-        drawingRef.current = { v: 1, base, strokes: [] };
+        const merged = canvas.toDataURL('image/png');
+        getBaseImage(merged); // start decoding for later repaints; the canvas already shows it
+        drawingRef.current = { v: 1, base: merged, strokes: [] };
         emitDrawing(serializeDrawing(drawingRef.current));
       };
       el.src = img.src;

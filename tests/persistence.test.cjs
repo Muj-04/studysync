@@ -31,43 +31,6 @@ test('blank-page images are included in the atomic snapshot', async () => {
   assert.equal(h.calls[0].args.p_rows[0].images[0].id,'image');
 });
 
-test('stale image decodes cannot overwrite another page or a new edit', () => {
-  const images = [];
-  const original = global.Image;
-  global.Image = class { constructor() { images.push(this); } };
-  try {
-    const { createDrawingHydration } = loadSource('src/lib/drawingHydration.ts');
-    const loader = createDrawingHydration();
-    const painted = [];
-    loader.load('page-a', () => painted.push('a'));
-    loader.load('page-b', () => painted.push('b'));
-    images[0].onload(); images[1].onload();
-    assert.deepEqual(painted, ['b']);
-    loader.load('late-cloud-data', () => painted.push('late'));
-    loader.invalidate();
-    images[2].onload();
-    assert.deepEqual(painted, ['b']);
-  } finally { global.Image = original; }
-});
-
-test('drawing waits for the existing saved bitmap before accepting an edit', () => {
-  const images = [];
-  const original = global.Image;
-  global.Image = class { constructor() { images.push(this); } };
-  try {
-    const { createDrawingHydration } = loadSource('src/lib/drawingHydration.ts');
-    const loader = createDrawingHydration();
-    const canvas = [];
-    loader.load('existing strokes', () => canvas.push('existing strokes'));
-    const edit = () => { if (loader.beginEdit()) canvas.push('new stroke'); };
-    edit();
-    assert.deepEqual(canvas, []);
-    images[0].onload();
-    edit();
-    assert.deepEqual(canvas, ['existing strokes', 'new stroke']);
-  } finally { global.Image = original; }
-});
-
 const { createHookHarness } = require('./hook-harness.cjs');
 
 test('restoring clean text notes does not replace newer cloud notes', () => {

@@ -16,7 +16,9 @@ import type { PenType, Tool } from '@/lib/drawing';
  *
  * Coordinates are in the canvas' CSS pixels at the time of drawing (w × h);
  * they are scaled to the current canvas size when drawn, so strokes stay
- * sharp at any zoom.
+ * sharp at any zoom. In memory a stroke's points are `pts` (absolute);
+ * stored, they are `d`: whole numbers in half-pixel steps, each point as the
+ * difference from the previous one, which is about half the size.
  */
 
 export type StrokeTool = Extract<Tool, 'pen' | 'line' | 'eraser'>;
@@ -43,19 +45,51 @@ export interface VectorDrawing {
 export const EMPTY_DRAWING: VectorDrawing = Object.freeze({ v: 1, strokes: [] }) as VectorDrawing;
 
 /** Serialized size above which strokes are merged into a PNG base layer. */
-export const MAX_VECTOR_DRAWING_CHARS = 700_000;
+export const MAX_VECTOR_DRAWING_CHARS = 250_000;
+
+/** Stored point precision: half a CSS pixel. */
+const STEPS_PER_PX = 2;
+
+/** Points → stored form: half-pixel integers, each relative to the previous point. */
+export function encodePoints(pts: readonly number[]): number[] {
+  const out: number[] = [];
+  let px = 0, py = 0;
+  for (let i = 0; i + 1 < pts.length; i += 2) {
+    const x = Math.round(pts[i] * STEPS_PER_PX), y = Math.round(pts[i + 1] * STEPS_PER_PX);
+    out.push(x - px, y - py);
+    px = x; py = y;
+  }
+  return out;
+}
+
+/** Stored form → absolute points in CSS pixels. */
+export function decodePoints(d: readonly number[]): number[] {
+  const out: number[] = [];
+  let x = 0, y = 0;
+  for (let i = 0; i + 1 < d.length; i += 2) {
+    x += d[i]; y += d[i + 1];
+    out.push(x / STEPS_PER_PX, y / STEPS_PER_PX);
+  }
+  return out;
+}
 
 const TOOLS = new Set(['pen', 'line', 'eraser']);
 const PEN_TYPES = new Set(['normal', 'marker', 'highlighter']);
 
-function validStroke(value: unknown): value is VectorStroke {
-  if (!value || typeof value !== 'object') return false;
+const validNumbers = (a: unknown): a is number[] =>
+  Array.isArray(a) && a.length >= 2 && a.length % 2 === 0 && a.every((n) => typeof n === 'number' && Number.isFinite(n));
+
+/** A stored stroke (points in `d`, or absolute `pts`) → in-memory stroke, or null if invalid. */
+function readStroke(value: unknown): VectorStroke | null {
+  if (!value || typeof value !== 'object') return null;
   const s = value as Record<string, unknown>;
-  return TOOLS.has(s.tool as string) && PEN_TYPES.has(s.penType as string)
+  const ok = TOOLS.has(s.tool as string) && PEN_TYPES.has(s.penType as string)
     && typeof s.color === 'string' && typeof s.size === 'number' && Number.isFinite(s.size)
-    && typeof s.w === 'number' && s.w > 0 && typeof s.h === 'number' && s.h > 0
-    && Array.isArray(s.pts) && s.pts.length >= 2 && s.pts.length % 2 === 0
-    && s.pts.every((n) => typeof n === 'number' && Number.isFinite(n));
+    && typeof s.w === 'number' && s.w > 0 && typeof s.h === 'number' && s.h > 0;
+  if (!ok) return null;
+  const pts = validNumbers(s.d) ? decodePoints(s.d) : validNumbers(s.pts) ? s.pts : null;
+  if (!pts) return null;
+  return { tool: s.tool as StrokeTool, penType: s.penType as PenType, color: s.color as string, size: s.size as number, w: s.w as number, h: s.h as number, pts };
 }
 
 /** Read any stored drawing (empty, older PNG, or strokes). Never throws. */
@@ -67,7 +101,8 @@ export function parseDrawing(data: string | null | undefined): VectorDrawing {
       const parsed = JSON.parse(data) as { v?: unknown; base?: unknown; strokes?: unknown };
       if (parsed.v === 1 && Array.isArray(parsed.strokes)) {
         const base = typeof parsed.base === 'string' && parsed.base.startsWith('data:image/') ? parsed.base : undefined;
-        return { v: 1, ...(base ? { base } : {}), strokes: parsed.strokes.filter(validStroke) };
+        const strokes = parsed.strokes.map(readStroke).filter((x): x is VectorStroke => x !== null);
+        return { v: 1, ...(base ? { base } : {}), strokes };
       }
     } catch { /* fall through */ }
   }
@@ -77,7 +112,8 @@ export function parseDrawing(data: string | null | undefined): VectorDrawing {
 /** Text to store. An empty drawing is '' (the row is removed). */
 export function serializeDrawing(drawing: VectorDrawing): string {
   if (!drawing.base && drawing.strokes.length === 0) return '';
-  return JSON.stringify(drawing.base ? { v: 1, base: drawing.base, strokes: drawing.strokes } : { v: 1, strokes: drawing.strokes });
+  const strokes = drawing.strokes.map(({ pts, ...rest }) => ({ ...rest, d: encodePoints(pts) }));
+  return JSON.stringify(drawing.base ? { v: 1, base: drawing.base, strokes } : { v: 1, strokes });
 }
 
 export function isDrawingEmpty(drawing: VectorDrawing): boolean {
@@ -88,10 +124,10 @@ export function withStroke(drawing: VectorDrawing, stroke: VectorStroke): Vector
   return { ...drawing, strokes: [...drawing.strokes, stroke] };
 }
 
-const round1 = (n: number) => Math.round(n * 10) / 10;
+const round1 = (n: number) => Math.round(n * STEPS_PER_PX) / STEPS_PER_PX;
 
 /**
- * Points for a stroke: rounded to 0.1 px, and points closer than `minDistance`
+ * Points for a stroke: rounded to 0.5 px (the stored precision), and points closer than `minDistance`
  * to the previous kept point are dropped (the last point is always kept).
  */
 export function compactPoints(points: ReadonlyArray<{ x: number; y: number }>, minDistance = 0.75): number[] {
