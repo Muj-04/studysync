@@ -1,31 +1,43 @@
-// This file configures the initialization of Sentry on the client.
-// The added config here will be used whenever a users loads a page in their browser.
-// https://docs.sentry.io/platforms/javascript/guides/nextjs/
-
-import * as Sentry from "@sentry/nextjs";
+// Sentry in the browser. Next.js runs this file in every browser before the app
+// starts (see node_modules/next/dist/docs: instrumentation-client). It is the
+// only browser Sentry setup: the older sentry.client.config.ts is not loaded
+// by this version of Next.js and was removed.
+import * as Sentry from '@sentry/nextjs';
+import { scrubSentryBreadcrumb, scrubSentryEvent, scrubSentryTransaction } from '../sentry.scrub';
+import { sentryEnabled, sentryEnvironment } from './lib/sentryEnvironment';
 
 Sentry.init({
-  dsn: "https://640cb91183f65f20ed07e78c5aa0b4e0@o4511541268119552.ingest.us.sentry.io/4511541273952256",
+  // From the environment, like the server and edge setups. Without it the SDK
+  // stays off and every capture call does nothing (local runs, forks).
+  dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
+  enabled: sentryEnabled(),
+  // production / preview / development, so preview errors are not counted as production.
+  environment: sentryEnvironment(),
 
-  // Add optional integrations for additional features
-  integrations: [Sentry.replayIntegration()],
+  tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.1 : 0,
 
-  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
-  tracesSampleRate: 1,
-  // Enable logs to be sent to Sentry
-  enableLogs: true,
+  // No session replay: a replay records what is on the screen, and here that
+  // is the user's own study material.
+  replaysSessionSampleRate: 0,
+  replaysOnErrorSampleRate: 0,
 
-  // Define how likely Replay events are sampled.
-  // This sets the sample rate to be 10%. You may want this to be 100% while
-  // in development and sample at a lower rate in production
-  replaysSessionSampleRate: 0.1,
+  // Do not attach IP addresses, cookies or request headers.
+  sendDefaultPii: false,
 
-  // Define how likely Replay events are sampled when an error occurs.
-  replaysOnErrorSampleRate: 1.0,
+  ignoreErrors: [
+    'ResizeObserver loop limit exceeded',
+    'ResizeObserver loop completed with undelivered notifications',
+    'ChunkLoadError',
+    'Network request failed',
+    'Failed to fetch',
+    'AbortError',
+  ],
 
-  // Enable sending user PII (Personally Identifiable Information)
-  // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,
+  // Addresses carry tokens here (sign-in codes, password-reset hashes, signed
+  // file links, ids in data requests): query strings are removed everywhere.
+  beforeSend: scrubSentryEvent,
+  beforeSendTransaction: scrubSentryTransaction,
+  beforeBreadcrumb: scrubSentryBreadcrumb,
 });
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

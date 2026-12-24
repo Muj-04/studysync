@@ -7,7 +7,7 @@ import { usePaidPlan } from '@/hooks/usePaidPlan';
 import {
   Heart, MessageCircle, Share2, Bookmark, Trash2, Send,
   MoreHorizontal, FileText, PenLine, ChevronDown, ChevronUp,
-  UserPlus, UserMinus, Users, Flame, Clock, X, CheckCircle2,
+  UserPlus, UserMinus, Users, Flame, Clock, X, CheckCircle2, Flag, Ban,
 } from 'lucide-react';
 import {
   fetchCommunityPosts, togglePostLike, addPostComment,
@@ -15,6 +15,9 @@ import {
   getFollowingIds, followUser, unfollowUser, createCommunityPost,
 } from '@/lib/supabase/db';
 import type { CommunityPost, CommunityFeedTab } from '@/lib/supabase/db';
+import { blockUser, type ReportTargetType } from '@/lib/supabase/safety';
+import ReportDialog from '@/components/ReportDialog';
+import { ConfirmModal } from '@/features/settings/ConfirmModal';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { getSignedInUser } from '@/lib/supabase/signedInUser';
 
@@ -122,12 +125,16 @@ function Avatar({ name, url, size = 36, isVip = false }: {
 
 // ── Comment section ──────────────────────────────────────────────────────────
 
+/** What a report is about, and who wrote it (offered for blocking in the same dialog). */
+interface ReportTarget { targetType: ReportTargetType; targetId: string; authorId: string }
+
 function CommentSection({
-  post, myUserId, onAddComment, onDeleteComment,
+  post, myUserId, onAddComment, onDeleteComment, onReport,
 }: {
   post: CommunityPost; myUserId: string | null;
   onAddComment: (postId: string, content: string) => Promise<void>;
   onDeleteComment: (postId: string, commentId: string) => Promise<void>;
+  onReport: (target: ReportTarget) => void;
 }) {
   const { t } = useLanguage();
   const [text, setText] = useState('');
@@ -178,6 +185,22 @@ function CommentSection({
                       onMouseOut={(e)  => { (e.currentTarget as HTMLButtonElement).style.color = 'var(--text-3)'; }}
                     >
                       <Trash2 size={11} />
+                    </button>
+                  )}
+                  {myUserId && myUserId !== c.userId && (
+                    <button
+                      onClick={() => onReport({ targetType: 'comment', targetId: c.id, authorId: c.userId })}
+                      title={t('rp_report_comment')}
+                      aria-label={t('rp_report_comment')}
+                      style={{
+                        marginLeft: 'auto',
+                        background: 'none', border: 'none', cursor: 'pointer',
+                        color: 'var(--text-3)', padding: 2, display: 'flex',
+                      }}
+                      onMouseOver={(e) => { (e.currentTarget as HTMLButtonElement).style.color = 'var(--red)'; }}
+                      onMouseOut={(e)  => { (e.currentTarget as HTMLButtonElement).style.color = 'var(--text-3)'; }}
+                    >
+                      <Flag size={11} />
                     </button>
                   )}
                 </div>
@@ -234,7 +257,7 @@ function CommentSection({
 function PostCard({
   post, myUserId, isFollowing, isSaved,
   onLike, onSave, onAddComment, onDeleteComment,
-  onDelete, onFollowToggle,
+  onDelete, onFollowToggle, onReport, onBlock,
 }: {
   post: CommunityPost; myUserId: string | null;
   isFollowing: boolean; isSaved: boolean;
@@ -244,6 +267,8 @@ function PostCard({
   onDeleteComment: (postId: string, commentId: string) => Promise<void>;
   onDelete: (id: string) => void;
   onFollowToggle: (userId: string, isFollowing: boolean) => void;
+  onReport: (target: ReportTarget) => void;
+  onBlock: (userId: string) => void;
 }) {
   const { t } = useLanguage();
   const [showComments, setShowComments] = useState(false);
@@ -352,6 +377,42 @@ function PostCard({
                   >
                     {isFollowing ? <UserMinus size={13} /> : <UserPlus size={13} />}
                     {isFollowing ? t('cm_unfollow') : t('cm_follow')}
+                  </button>
+                )}
+                {!isOwn && (
+                  <button
+                    onClick={() => { setMenuOpen(false); onReport({ targetType: 'post', targetId: post.id, authorId: post.userId }); }}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 8, width: '100%',
+                      height: 32, padding: '0 10px', borderRadius: 6,
+                      background: 'transparent', border: 'none',
+                      color: 'var(--text-1)', cursor: 'pointer',
+                      fontSize: 12.5, fontWeight: 500, textAlign: 'left', fontFamily: 'inherit',
+                      transition: 'background 0.12s',
+                    }}
+                    onMouseOver={(e) => { (e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)'; }}
+                    onMouseOut={(e)  => { (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
+                  >
+                    <Flag size={13} />
+                    {t('rp_report_post')}
+                  </button>
+                )}
+                {!isOwn && (
+                  <button
+                    onClick={() => { setMenuOpen(false); onBlock(post.userId); }}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 8, width: '100%',
+                      height: 32, padding: '0 10px', borderRadius: 6,
+                      background: 'transparent', border: 'none',
+                      color: 'var(--red)', cursor: 'pointer',
+                      fontSize: 12.5, fontWeight: 500, textAlign: 'left', fontFamily: 'inherit',
+                      transition: 'background 0.12s',
+                    }}
+                    onMouseOver={(e) => { (e.currentTarget as HTMLElement).style.background = 'var(--red-muted)'; }}
+                    onMouseOut={(e)  => { (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
+                  >
+                    <Ban size={13} />
+                    {t('bl_block_user')}
                   </button>
                 )}
                 {isOwn && (
@@ -555,6 +616,7 @@ function PostCard({
           myUserId={myUserId}
           onAddComment={onAddComment}
           onDeleteComment={onDeleteComment}
+          onReport={onReport}
         />
       )}
     </article>
@@ -934,6 +996,28 @@ export default function CommunityPage() {
     setPosts((prev) => prev.filter((p) => p.id !== postId));
   }, []);
 
+  // Report and block. The database hides a blocked user's posts and comments
+  // from the next load on; this removes what is already on screen.
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [blockTarget, setBlockTarget] = useState<string | null>(null);
+  const [blockBusy, setBlockBusy] = useState(false);
+  const [blockError, setBlockError] = useState<string | undefined>(undefined);
+  const hideBlockedUser = useCallback((userId: string) => {
+    setPosts((prev) => prev
+      .filter((p) => p.userId !== userId)
+      .map((p) => ({ ...p, comments: p.comments.filter((c) => c.userId !== userId) })));
+    setFollowingIds((prev) => { const next = new Set(prev); next.delete(userId); return next; });
+  }, []);
+  const confirmBlock = useCallback(async () => {
+    if (!blockTarget) return;
+    setBlockBusy(true); setBlockError(undefined);
+    const done = await blockUser(blockTarget);
+    setBlockBusy(false);
+    if (!done) { setBlockError(t('bl_failed')); return; }
+    hideBlockedUser(blockTarget);
+    setBlockTarget(null);
+  }, [blockTarget, hideBlockedUser, t]);
+
   const handleFollowToggle = useCallback(async (userId: string, isCurrentlyFollowing: boolean) => {
     if (isCurrentlyFollowing) {
       await unfollowUser(userId);
@@ -1104,6 +1188,8 @@ export default function CommunityPage() {
                 onDeleteComment={handleDeleteComment}
                 onDelete={handleDeletePost}
                 onFollowToggle={handleFollowToggle}
+                onReport={setReportTarget}
+                onBlock={(userId) => { setBlockError(undefined); setBlockTarget(userId); }}
               />
             ))}
           </div>
@@ -1113,6 +1199,26 @@ export default function CommunityPage() {
         <CreatePostModal
           onClose={() => setCreatePostOpen(false)}
           onPosted={handlePostCreated}
+        />
+      )}
+      {reportTarget && (
+        <ReportDialog
+          targetType={reportTarget.targetType}
+          targetId={reportTarget.targetId}
+          authorId={reportTarget.authorId}
+          onClose={() => setReportTarget(null)}
+          onBlocked={hideBlockedUser}
+        />
+      )}
+      {blockTarget && (
+        <ConfirmModal
+          title={t('bl_confirm_title')}
+          body={t('bl_confirm_body')}
+          confirmLabel={t('bl_confirm')}
+          onConfirm={confirmBlock}
+          onCancel={() => { if (!blockBusy) setBlockTarget(null); }}
+          loading={blockBusy}
+          error={blockError}
         />
       )}
     </div>

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState, useCallback, use } from 'react';
-import { ArrowLeft, Heart, MessageSquare, Users, UserPlus, UserMinus } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft, Heart, MessageSquare, Users, UserPlus, UserMinus, Flag, Ban } from 'lucide-react';
 import {
   getPublicProfile, getUserCommunityPosts,
   followUser, unfollowUser, togglePostLike, addPostComment, deletePostComment, deleteCommunityPost,
@@ -12,6 +13,10 @@ import NotificationBell from '@/components/NotificationBell';
 import { applyPreferences } from '@/lib/preferences';
 import { storageSet, KEYS } from '@/lib/storage';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
+import { blockUser } from '@/lib/supabase/safety';
+import ReportDialog from '@/components/ReportDialog';
+import { ConfirmModal } from '@/features/settings/ConfirmModal';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { getSignedInUser } from '@/lib/supabase/signedInUser';
 
 function timeAgo(iso: string): string {
@@ -118,6 +123,21 @@ export default function ProfilePage({ params }: { params: Promise<{ userId: stri
   const [myAvatarUrl, setMyAvatarUrl] = useState<string | null>(null);
   const [myIsVip, setMyIsVip] = useState(false);
   const [followPending, setFollowPending] = useState(false);
+  const { t } = useLanguage();
+  const [reportOpen, setReportOpen] = useState(false);
+  const [blockOpen, setBlockOpen] = useState(false);
+  const [blockBusy, setBlockBusy] = useState(false);
+  const [blockError, setBlockError] = useState<string | undefined>(undefined);
+  // After a block the two users no longer see each other's posts: leave the profile.
+  const router = useRouter();
+  const leaveProfile = useCallback(() => { router.replace('/community'); }, [router]);
+  const confirmBlock = useCallback(async () => {
+    setBlockBusy(true); setBlockError(undefined);
+    const done = await blockUser(targetId);
+    setBlockBusy(false);
+    if (!done) { setBlockError(t('bl_failed')); return; }
+    leaveProfile();
+  }, [targetId, leaveProfile, t]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -259,6 +279,7 @@ export default function ProfilePage({ params }: { params: Promise<{ userId: stri
                     )}
                   </div>
                   {myUserId && myUserId !== targetId && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <button
                       onClick={handleFollow}
                       disabled={followPending}
@@ -274,6 +295,29 @@ export default function ProfilePage({ params }: { params: Promise<{ userId: stri
                     >
                       {profile.isFollowedByMe ? <><UserMinus size={13} /> Unfollow</> : <><UserPlus size={13} /> Follow</>}
                     </button>
+                    <button
+                      onClick={() => setReportOpen(true)}
+                      style={{
+                        height: 34, padding: '0 12px', borderRadius: 4,
+                        background: 'transparent', color: 'var(--text-2)', border: '1px solid var(--border)',
+                        fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
+                        display: 'flex', alignItems: 'center', gap: 6,
+                      }}
+                    >
+                      <Flag size={13} /> Report
+                    </button>
+                    <button
+                      onClick={() => { setBlockError(undefined); setBlockOpen(true); }}
+                      style={{
+                        height: 34, padding: '0 12px', borderRadius: 4,
+                        background: 'transparent', color: 'var(--red)', border: '1px solid var(--border)',
+                        fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
+                        display: 'flex', alignItems: 'center', gap: 6,
+                      }}
+                    >
+                      <Ban size={13} /> Block
+                    </button>
+                    </div>
                   )}
                 </div>
                 <div style={{ display: 'flex', gap: 20 }}>
@@ -318,6 +362,26 @@ export default function ProfilePage({ params }: { params: Promise<{ userId: stri
           <p style={{ textAlign: 'center', color: 'var(--text-3)', padding: '60px 0' }}>User not found.</p>
         )}
       </main>
+      {reportOpen && (
+        <ReportDialog
+          targetType="user"
+          targetId={targetId}
+          authorId={targetId}
+          onClose={() => setReportOpen(false)}
+          onBlocked={leaveProfile}
+        />
+      )}
+      {blockOpen && (
+        <ConfirmModal
+          title={t('bl_confirm_title')}
+          body={t('bl_confirm_body')}
+          confirmLabel={t('bl_confirm')}
+          onConfirm={confirmBlock}
+          onCancel={() => { if (!blockBusy) setBlockOpen(false); }}
+          loading={blockBusy}
+          error={blockError}
+        />
+      )}
     </div>
   );
 }

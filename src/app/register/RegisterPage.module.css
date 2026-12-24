@@ -371,3 +371,6 @@
 @media (prefers-reduced-motion: reduce) {
   .googleButton, .submitButton, .input, .passwordInput { transition: none; }
 }
+
+.legalNote { margin: 12px 0 0; font-size: 12.5px; line-height: 1.5; color: #6b6480; text-align: center; }
+.legalNote a { color: #7140d6; font-weight: 650; text-decoration: underline; }

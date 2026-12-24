@@ -22,7 +22,8 @@ test('Sentry is enabled only when a DSN is set', () => {
 });
 
 test('all three Sentry configs use the shared enabled/environment helpers', () => {
-  for (const file of ['sentry.server.config.ts', 'sentry.edge.config.ts', 'sentry.client.config.ts']) {
+  // The browser one is src/instrumentation-client.ts: the file Next.js loads.
+  for (const file of ['sentry.server.config.ts', 'sentry.edge.config.ts', 'src/instrumentation-client.ts']) {
     const src = fs.readFileSync(file, 'utf8');
     assert.match(src, /enabled: sentryEnabled\(\)/, file);
     assert.match(src, /environment: sentryEnvironment\(\)/, file);
