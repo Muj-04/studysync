@@ -7,10 +7,9 @@ import { createClient } from '@/lib/supabase/client';
  */
 export async function openBillingPortal(returnTo: 'pricing' | 'settings'): Promise<string | null> {
   const { data: { session } } = await createClient().auth.getSession();
-  if (!session?.access_token) {
-    window.location.assign(`/login?redirect=/${returnTo}`);
-    return null;
-  }
+  // The buttons that call this are only shown to a signed-in subscriber, so
+  // this means the session ended in the meantime.
+  if (!session?.access_token) return 'Your session has ended. Sign in again to manage your subscription.';
   try {
     const response = await fetch('/api/stripe/portal', {
       method: 'POST',
