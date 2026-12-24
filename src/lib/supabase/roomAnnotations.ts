@@ -1,4 +1,5 @@
 import { serverRecordingRecoveryEnabled } from './serverRecordingAdapter';
+import { checkedRoomStroke } from '@/lib/roomStrokes';
 import { saveRecording, deleteRecording, recoverRecordings, renameRecording } from './recordingRecovery';
 import { sb, userId } from './dbShared';
 import type { VoiceNote } from '@/types';
@@ -182,94 +183,46 @@ export async function fetchAllRoomStrokes(roomId: string, sinceSeq?: number): Pr
       .gt('seq', cursor).order('seq', { ascending: true }).limit(500);
     if (error) throw new Error(`Could not load room strokes: ${error.message}`);
     if (!data?.length) break;
-    for (const row of data) rows.push({
-      id: row.id, pageKey: row.page_key, userId: row.user_id, seq: Number(row.seq),
-      stroke: { ...row.stroke, seq: Number(row.seq) }, createdAt: row.created_at,
-    });
-    const next = rows[rows.length - 1].seq;
+    for (const row of data) {
+      // A row that is not a drawable stroke is skipped, never replayed (see checkedRoomStroke).
+      const stroke = checkedRoomStroke({ ...(row.stroke as object), seq: Number(row.seq) }, String(row.id));
+      if (stroke) rows.push({ id: row.id, pageKey: row.page_key, userId: row.user_id, seq: Number(row.seq), stroke, createdAt: row.created_at });
+    }
+    const next = Number(data[data.length - 1].seq);
     if (next <= cursor) throw new Error('Room stroke cursor did not advance');
     cursor = next;
   }
   return rows;
 }
 
+// Answers that will be the same however often the stroke is sent again:
+// not a member / signed out for good (42501), the room or account is gone
+// (23503), a missing field (23502), and the database's own stroke checks
+// (RMS01: the room has ended, RMS02: not a valid stroke).
+const REFUSED = new Set(['42501', '23503', '23502', 'RMS01', 'RMS02']);
+
 /**
- * Append one stroke to the room. The stroke's own id is the client-generated
- * uuid in the payload — recipients dedupe by it (same stroke can arrive via
- * realtime broadcast and via reconciliation; both routes should be idempotent).
- * Returns the assigned `seq` so the caller can advance its maxLocalSeq.
+ * Save one stroke, once, and say what to do if that failed: 'retry' when it
+ * may work later (no connection, timeout, expired session), 'refused' when it
+ * never will. The row id is the stroke id, so sending a stroke again whose
+ * first answer was lost stores it once.
  */
-export async function insertRoomStroke(
-  roomId: string, pageKey: string, stroke: RoomStrokePayload,
-): Promise<{ seq: number } | null> {
-  // VERBOSE logging until the persistence bug is diagnosed. The previous
-  // implementation logged only error.message which hides RLS-vs-network
-  // distinction; here we dump the whole object plus the auth uid + payload
-  // shape so the next failing run surfaces the actual cause.
-  console.log('[DB] insertRoomStroke ENTRY', {
-    roomId, pageKey, strokeId: stroke.id, tool: stroke.tool, points: stroke.points?.length,
-  });
-  // Session-state probe — pulls a fresh client (the same one we'll INSERT
-  // through) and dumps its session. If hasSession is false here on a user
-  // whose strokes don't persist, the client lost its JWT (most likely
-  // Tracking Prevention blocking storage between page loads, or token
-  // refresh silently failing). expiresInSec < 0 means the JWT in memory
-  // is past its TTL — autoRefreshToken should have rotated it; if it
-  // didn't, refresh itself is broken.
+export async function sendRoomStroke(roomId: string, pageKey: string, stroke: RoomStrokePayload): Promise<{ seq: number } | { error: 'retry' | 'refused' }> {
   const client = sb();
   const { data: sess } = await client.auth.getSession();
-  console.log('[DB] insertRoomStroke session probe', {
-    hasSession:   !!sess.session,
-    userId:       sess.session?.user?.id ?? null,
-    expiresAt:    sess.session?.expires_at ?? null,
-    expiresInSec: sess.session?.expires_at ? (sess.session.expires_at - Math.floor(Date.now() / 1000)) : null,
-    strokeId:     stroke.id,
-  });
   const uid = sess.session?.user?.id ?? null;
-  if (!uid) {
-    console.error('[DB] insertRoomStroke ABORT — session.user is null (Tracking Prevention blocked storage? token refresh failed?)', {
-      roomId, strokeId: stroke.id,
-    });
-    return null;
+  if (!uid) return { error: 'retry' };
+  const { data, error } = await client.from('room_strokes')
+    .insert({ id: stroke.id, room_id: roomId, page_key: pageKey, user_id: uid, stroke })
+    .select('seq').single();
+  if (!error) return { seq: Number(data.seq) };
+  const code = (error as { code?: string }).code ?? '';
+  if (code === '23505') {
+    const { data: existing } = await client.from('room_strokes').select('seq').eq('id', stroke.id).maybeSingle();
+    if (existing) return { seq: Number(existing.seq) };
+    return { error: 'retry' };
   }
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const { data, error } = await client
-      .from('room_strokes')
-      .insert({
-        id:        stroke.id,
-        room_id:   roomId,
-        page_key:  pageKey,
-        user_id:   uid,
-        stroke,
-      })
-      .select('seq')
-      .single();
-    if (!error) {
-      console.log('[DB] insertRoomStroke OK', { strokeId: stroke.id, seq: data.seq });
-      return { seq: Number(data.seq) };
-    }
-
-    const code = (error as { code?: string }).code;
-    if (code === '23505') {
-      const { data: existing } = await client
-        .from('room_strokes')
-        .select('seq')
-        .eq('id', stroke.id)
-        .maybeSingle();
-      if (existing) return { seq: Number(existing.seq) };
-    }
-
-    console.error('[DB] insertRoomStroke ERROR', {
-      attempt: attempt + 1,
-      message: error.message,
-      code,
-      details: (error as { details?: string }).details,
-      hint:    (error as { hint?: string }).hint,
-      uid, roomId, pageKey, strokeId: stroke.id,
-    });
-    if (code === '42501' || code === '23503' || code === '23502' || attempt === 2) break;
-    await new Promise((resolve) => setTimeout(resolve, 300 * (2 ** attempt)));
-  }
-  return null;
+  console.warn('[DB] room stroke not saved', { code, message: error.message, strokeId: stroke.id });
+  return { error: REFUSED.has(code) ? 'refused' : 'retry' };
 }
 

@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useCallback, useState } from 'react';
+import { checkedRoomStroke } from '@/lib/roomStrokes';
 import { createClient } from '@/lib/supabase/client';
 import { releaseRealtimeChannel, waitForChannelRelease } from '@/lib/realtimeLifecycle';
 import type { RealtimeChannel } from '@supabase/supabase-js';
@@ -175,9 +176,11 @@ export function useStudyRoom(
           },
           (payload) => {
             if (generation !== generationRef.current) return;
-            const row = payload.new as { page_key?: string; stroke?: RoomStrokePayload; seq?: number } | undefined;
-            if (!row?.page_key || !row.stroke) return;
-            onStrokeRef.current?.(row.page_key, { ...row.stroke, seq: Number(row.seq) });
+            const row = payload.new as { id?: string; page_key?: string; stroke?: unknown; seq?: number } | undefined;
+            if (!row?.id || !row.page_key || typeof row.stroke !== 'object' || row.stroke === null) return;
+            // The row is the stroke: its id, not the one inside the payload, and only if it can be drawn.
+            const stroke = checkedRoomStroke({ ...row.stroke, seq: Number(row.seq) }, row.id);
+            if (stroke) onStrokeRef.current?.(row.page_key, stroke);
           },
         )
         .on(
