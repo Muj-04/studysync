@@ -580,7 +580,6 @@ function NoteCard({
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: 'transparent', border: 'none', cursor: 'pointer',
             color: cat ? cat.text : 'var(--text-3)',
-            opacity: 0,
             transition: 'opacity 0.12s, background 0.12s',
           }}
           onMouseOver={(e) => { (e.currentTarget as HTMLElement).style.background = 'rgba(0,0,0,0.06)'; }}
@@ -674,7 +673,7 @@ function VoiceCard({
             width: 22, height: 22, borderRadius: 5,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: 'transparent', border: 'none', cursor: 'pointer',
-            color: 'var(--text-3)', flexShrink: 0, opacity: 0,
+            color: 'var(--text-3)', flexShrink: 0,
             transition: 'opacity 0.12s, color 0.12s, background 0.12s',
           }}
           onMouseOver={(e) => Object.assign(e.currentTarget.style, { color: 'var(--red)', background: 'var(--bg-hover)' })}

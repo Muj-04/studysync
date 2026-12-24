@@ -382,3 +382,11 @@ body[data-fullscreen] .mobile-topbar { display: none !important; }
   .settings-nav > button { width: auto !important; flex-shrink: 0; white-space: nowrap; }
   .settings-content { padding: 24px 16px !important; overflow-y: visible !important; }
 }
+
+/* Controls that appear when their card is hovered (close, delete, favourite,
+   page menu). The class pair below is the whole mechanism: an inline
+   "opacity: 0" next to it would win over the hover rule and hide the control
+   for good. Touch screens have no hover, and a keyboard user has none either,
+   so there the control is simply shown. */
+@media (hover: none) { .opacity-0.group-hover\:opacity-100 { opacity: 1; } }
+.opacity-0.group-hover\:opacity-100:focus-visible { opacity: 1; }

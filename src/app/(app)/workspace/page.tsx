@@ -81,6 +81,7 @@ import {
 } from '@/lib/supabase/db';
 import { filesWithinDocumentLimit, isDocumentQuotaError } from '@/lib/documentLimit';
 import { identifyPdf } from '@/lib/documentIdentity';
+import { markTabClosed, markTabOpen } from '@/lib/closedTabs';
 import { getPendingReopenFile, clearPendingReopenFile } from '@/lib/pendingReopenFile';
 import { getPdfBlob } from '@/lib/pdfStore';
 import { getSignedInUser } from '@/lib/supabase/signedInUser';
@@ -304,6 +305,8 @@ export default function WorkspacePage() {
   const pendingCheckedRef = useRef(false);
 
   useEffect(() => {
+    // A document chosen in the Library or on the dashboard opens even if its tab was closed before.
+    if (pendingOpenRef.current) markTabOpen(pendingOpenRef.current);
     if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('studysync_open_doc')) {
       sessionStorage.removeItem('studysync_open_doc');
     }
@@ -1113,6 +1116,15 @@ export default function WorkspacePage() {
     setConfirmRemoveDocId(docId);
   }, []);
 
+  // The "×" on a tab closes the tab and nothing else: the document, its notes
+  // and its file stay, and it opens again from the Library. (It used to delete
+  // the document from the account, behind a dialog that said "Remove".)
+  const handleCloseDocumentTab = useCallback((docId: string) => {
+    markTabClosed(docId);
+    removeDocument(docId, true);
+    showToast('Tab closed. The document is still in your Library.');
+  }, [removeDocument, showToast]);
+
   const executeRemoveDocument = useCallback(async (docId: string) => {
     setConfirmRemoveDocId(null);
     const owner = userIdRef.current;
@@ -1613,7 +1625,7 @@ export default function WorkspacePage() {
               documents={documents}
               activeDocumentId={activeDocumentId}
               onSelect={setActiveDocument}
-              onRemove={handleRemoveDocument}
+              onRemove={handleCloseDocumentTab}
               onReorder={handleReorderDocuments}
               rightSlot={
                 /* Per-document tool strip — relocated from the top header.
@@ -2261,7 +2273,7 @@ export default function WorkspacePage() {
               }}
             >
               <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-1)' }}>
-                Remove &ldquo;{docToRemove?.name ?? 'this document'}&rdquo;?
+                Delete &ldquo;{docToRemove?.name ?? 'this document'}&rdquo;?
               </p>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)', lineHeight: 1.6 }}>
                 This will permanently delete all notes, drawings, bookmarks, and voice notes for this document. This action cannot be undone.

@@ -794,7 +794,6 @@ export default function SidebarThumbnails({
                                 width: 18, height: 18, borderRadius: 4,
                                 background: 'var(--bg-float)', border: '1px solid var(--bg-float-border)',
                                 color: 'var(--text-2)', cursor: 'pointer',
-                                opacity: openBlankMenuId === vp.blankPage.id ? 1 : 0,
                                 transition: 'opacity 0.12s, color 0.12s',
                               }}
                               onMouseOver={(e) => { (e.currentTarget as HTMLElement).style.color = 'var(--text-1)'; }}
