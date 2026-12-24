@@ -1,0 +1,2 @@
+# Shell scripts run on Linux runners and in Git Bash: a CRLF line ending breaks them.
+*.sh text eol=lf
