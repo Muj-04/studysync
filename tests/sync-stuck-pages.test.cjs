@@ -77,8 +77,25 @@ test('a cloud scope that was never written takes any local content', () => {
   f.markDocumentCollectionEdited('A', 'doc', 'drawings', '1');
   read(f, {});
   f.stageDocumentWrite(scope, [{ canvas_data: 'never uploaded' }]);
-  assert.equal(f.resolveEditedDocumentScope('A', 'doc', 'drawings', '1', 'differs'), 'resend');
+  assert.equal(f.resolveEditedDocumentScope('A', 'doc', 'drawings', '1', 'absent'), 'resend');
   assert.equal(f.stageDocumentWrite(scope, [{ canvas_data: 'never uploaded' }]).expectedRevision, 0);
+});
+
+test('cloud content without a revision (rows older than revision tracking) is not replaced', () => {
+  const f = outbox();
+  f.markDocumentCollectionEdited('A', 'doc', 'drawings', '1');
+  read(f, {}); // the read returned rows for the page, but no revision for it
+  f.stageDocumentWrite(scope, [{ canvas_data: 'mine' }]);
+  assert.equal(f.resolveEditedDocumentScope('A', 'doc', 'drawings', '1', 'differs'), 'conflict');
+  assert.equal(f.listDocumentWrites('A')[0].status, 'conflict');
+});
+
+test('a page removed on another device after it was synced is not uploaded again as new', () => {
+  const f = outbox();
+  f.markDocumentCollectionEdited('A', 'doc', 'drawings', '1');
+  read(f, { 1: 5 }); // written before, no rows now
+  f.stageDocumentWrite(scope, [{ canvas_data: 'mine' }]);
+  assert.equal(f.resolveEditedDocumentScope('A', 'doc', 'drawings', '1', 'absent'), 'conflict');
 });
 
 test('the resolver waits for a queued save and for the first read, and leaves healthy pages alone', () => {

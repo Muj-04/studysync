@@ -190,7 +190,7 @@ export function usePDFDrawings(expectedOwner?: string | null) {
       const mine = drawingsRef.current[key] ?? '';
       const theirs = remoteDrawings[key] ?? '';
       const relation = mine === theirs ? 'same'
-        : (baseRef.current.get(key) ?? '') === theirs || drawingExtends(mine, theirs) ? 'derived' : 'differs';
+        : (baseRef.current.get(key) ?? '') === theirs || drawingExtends(mine, theirs) ? 'derived' : theirs === '' ? 'absent' : 'differs';
       let outcome: ReturnType<typeof resolveEditedDocumentScope>;
       try { outcome = resolveEditedDocumentScope(owner, documentId, 'drawings', page, relation); }
       catch (error) { console.warn('[Drawings] could not check unsynced page:', error); continue; }

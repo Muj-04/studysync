@@ -166,7 +166,7 @@ export function usePDFPageImages(expectedOwner?: string | null) {
       const mine = imagesRef.current[docId]?.[page] ?? [];
       const mineJson = stableJson(mine);
       const theirsJson = stableJson(remote[page] ?? []);
-      const relation = mineJson === theirsJson ? 'same' : (base.current.get(pageKey) ?? '[]') === theirsJson ? 'derived' : 'differs';
+      const relation = mineJson === theirsJson ? 'same' : (base.current.get(pageKey) ?? '[]') === theirsJson ? 'derived' : theirsJson === '[]' ? 'absent' : 'differs';
       let outcome: ReturnType<typeof resolveEditedDocumentScope>;
       try { outcome = resolveEditedDocumentScope(owner, docId, 'page_image_annotations', String(page), relation); }
       catch (error) { console.warn('[PageImages] could not check unsynced page:', error); continue; }

@@ -107,9 +107,12 @@ export function adoptMergedDocumentRevision(owner: string, doc: string, collecti
  * - 'derived': the local edits were made on top of exactly what the read
  *              returned (the content before the edits equals it, or the local
  *              content holds everything the cloud holds plus more).
- * - 'differs': neither could be shown.
+ * - 'absent':  neither, and the read returned nothing for this scope. With a
+ *              revision of 0 the cloud never held it (the content was never
+ *              uploaded); with a higher one it was removed on another device.
+ * - 'differs': neither, and the cloud holds other content.
  */
-export type EditedScopeRelation = 'same' | 'derived' | 'differs';
+export type EditedScopeRelation = 'same' | 'derived' | 'absent' | 'differs';
 /**
  * - 'clean':    nothing to resolve (the scope has a revision and no blocked write).
  * - 'waiting':  not decidable yet (no committed read, or a queued write will be sent first).
@@ -168,7 +171,9 @@ export function resolveEditedDocumentScope(owner: string, doc: string, collectio
     editedScopes.delete(edited);
     return 'settled';
   }
-  if (relation === 'derived' || revision === 0) { adopt(); drop(); return 'resend'; }
+  // 'differs' is never sent, whatever the revision: rows that predate revision
+  // tracking have none, and would be replaced by content that never saw them.
+  if (relation === 'derived' || (relation === 'absent' && revision === 0)) { adopt(); drop(); return 'resend'; }
   return keepForRecovery();
 }
 export function listDocumentWrites(ownerId: string): DocumentWrite[] {

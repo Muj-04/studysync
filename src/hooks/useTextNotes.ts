@@ -152,7 +152,7 @@ export function useTextNotes(userId: string | null) {
       const mine = notesRef.current[key] ?? [];
       const mineJson = stableJson(mine);
       const theirsJson = stableJson(remote[key] ?? []);
-      const relation = mineJson === theirsJson ? 'same' : (base.current[key] ?? '[]') === theirsJson ? 'derived' : 'differs';
+      const relation = mineJson === theirsJson ? 'same' : (base.current[key] ?? '[]') === theirsJson ? 'derived' : theirsJson === '[]' ? 'absent' : 'differs';
       let outcome: ReturnType<typeof resolveEditedDocumentScope>;
       try { outcome = resolveEditedDocumentScope(userId, documentId, 'text_notes', key.slice(prefix.length), relation); }
       catch (error) { console.warn('Could not check unsynced text notes', error); continue; }

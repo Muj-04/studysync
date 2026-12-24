@@ -148,7 +148,7 @@ export function useBlankPages(expectedOwner?: string | null) {
     const mine = blankPagesRef.current.filter(page => page.documentId === documentId);
     const mineText = comparable(mine);
     const theirsText = comparable(remote.filter(page => page.documentId === documentId));
-    const relation = mineText === theirsText ? 'same' : (base.current.get(documentId) ?? '[]') === theirsText ? 'derived' : 'differs';
+    const relation = mineText === theirsText ? 'same' : (base.current.get(documentId) ?? '[]') === theirsText ? 'derived' : theirsText === '[]' ? 'absent' : 'differs';
     let outcome: ReturnType<typeof resolveEditedDocumentScope>;
     try { outcome = resolveEditedDocumentScope(expectedOwner, documentId, 'blank_pages', '', relation); }
     catch (error) { console.warn('Could not check unsynced blank pages', error); return; }
