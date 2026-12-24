@@ -108,12 +108,20 @@ interface Props {
 
 const BlankPageCanvas = forwardRef<DrawingCanvasHandle, Props>(
   function BlankPageCanvas(
-    { blankPage, onSaveData, onSaveImages, tool, penType, color, strokeSize, zoom, onZoomChange, notes, onNotesChange, onActivateTextTool, onExitTextTool, currentBgTheme, onChangeBgTheme },
+    { blankPage, onSaveData: saveData, onSaveImages: saveImages, tool, penType, color, strokeSize, zoom, onZoomChange, notes, onNotesChange, onActivateTextTool, onExitTextTool, currentBgTheme, onChangeBgTheme },
     ref,
   ) {
     const canvasRef    = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const isPenDown    = useRef(false);
+
+    // The picture and images this canvas currently shows: what it was painted
+    // from, then whatever it last sent to be saved. Saved data that differs
+    // came from somewhere else (see "Newer saved data" below).
+    const shownData   = useRef(blankPage.canvasData);
+    const shownImages = useRef(blankPage.images);
+    const onSaveData = useCallback((id: string, data: string) => { shownData.current = data; saveData(id, data); }, [saveData]);
+    const onSaveImages = useCallback((id: string, next: CanvasImage[]) => { shownImages.current = next; saveImages(id, next); }, [saveImages]);
     const lastPt       = useRef<{ x: number; y: number } | null>(null);
 
     const zoomRef     = useRef(zoom);
@@ -182,16 +190,55 @@ const BlankPageCanvas = forwardRef<DrawingCanvasHandle, Props>(
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, PAGE_W, PAGE_H);
 
+      shownData.current = blankPage.canvasData;
+      shownImages.current = blankPage.images;
       if (blankPage.canvasData) {
+        const data = blankPage.canvasData;
         const img = new Image();
-        img.onload = () => ctx.drawImage(img, 0, 0, PAGE_W, PAGE_H);
-        img.src = blankPage.canvasData;
+        img.onload = () => { if (shownData.current === data) ctx.drawImage(img, 0, 0, PAGE_W, PAGE_H); };
+        img.src = data;
       }
 
       setImages(blankPage.images ?? []);
       setSelectedId(null);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [blankPage.id]);
+
+    // ── Newer saved data for the page that is already open ────────────────
+    // The canvas is painted when the page opens, from this device's cached
+    // copy. The cloud copy arrives a moment later. It used to be ignored, and
+    // the next stroke then saved "old picture + stroke" over the newer cloud
+    // version (handwriting added on another device was replaced). Repaint
+    // whenever the saved picture is not the one this canvas last showed or
+    // sent, unless a stroke is in progress.
+    useEffect(() => {
+      const data = blankPage.canvasData;
+      if (data === shownData.current || isPenDown.current || lineStateRef.current.phase !== 'idle') return;
+      shownData.current = data;
+      // Undo steps hold the old picture; replaying one would save it over the new one.
+      undoStack.current = [];
+      redoStack.current = [];
+      const ctx = canvasRef.current?.getContext('2d');
+      if (!ctx) return;
+      if (!data) { ctx.clearRect(0, 0, PAGE_W, PAGE_H); return; }
+      const img = new Image();
+      img.onload = () => {
+        if (shownData.current !== data) return; // a stroke or a newer picture came first
+        ctx.clearRect(0, 0, PAGE_W, PAGE_H);
+        ctx.drawImage(img, 0, 0, PAGE_W, PAGE_H);
+      };
+      img.src = data;
+    }, [blankPage.canvasData]);
+
+    useEffect(() => {
+      const next = blankPage.images;
+      if (next === shownImages.current || interactionRef.current) return;
+      const changed = JSON.stringify(next ?? []) !== JSON.stringify(shownImages.current ?? []);
+      shownImages.current = next;
+      if (!changed) return;
+      setImages(next ?? []);
+      setSelectedId(null);
+    }, [blankPage.images]);
 
     // ── Zoom: update only CSS size, never touch canvas pixels ─────────────
     useEffect(() => {

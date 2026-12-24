@@ -274,12 +274,12 @@ export default function WorkspacePage() {
   const {
     insertBlankPage, removeBlankPage,
     updateCanvasData, updateImages, updateBgTheme, getBlankPagesForDocument,
-    seedBlankPages, removePagesForDocument,
+    seedBlankPages, removePagesForDocument, reconcileBlankPages,
   } = useBlankPages(userId);
-  const { getDrawing, saveDrawing, seedDrawings, clearAllDrawings } = usePDFDrawings(userId);
-  const { getPageImages, setPageImages, seedPageImages, loadLocalPageImages, deletePageImage, removePageImagesForDocument, allPageImages } = usePDFPageImages(userId);
+  const { getDrawing, saveDrawing, seedDrawings, clearAllDrawings, reconcileDrawings } = usePDFDrawings(userId);
+  const { getPageImages, setPageImages, seedPageImages, loadLocalPageImages, deletePageImage, removePageImagesForDocument, reconcilePageImages, allPageImages } = usePDFPageImages(userId);
   useStudySession(activeDocumentId, userId);
-  const [pageTextNotes, setPageTextNotes, seedTextNotes] = useTextNotes(userId);
+  const [pageTextNotes, setPageTextNotes, seedTextNotes, reconcileTextNotes] = useTextNotes(userId);
 
   // ── Pending reopen file (from Library page "Open" button) ─────────────────
   useEffect(() => {
@@ -498,7 +498,16 @@ export default function WorkspacePage() {
       for (const [page, notes] of Object.entries(remoteTextNotes)) confirmedRemote[`text_notes:${page}`] = notes;
       for (const [page, images] of Object.entries(remotePageImages)) confirmedRemote[`page_images:${page}`] = images;
       reconcileDocumentRecovery(userId, canonicalId, confirmedRemote, ['source']);
-      commitHydration(hydration);
+      // Once this read is certified, pages edited before their cloud version
+      // was known (an unconfirmed save from an earlier visit, or an edit made
+      // while this read was on its way) are compared with it. Without this
+      // they were queued as "blocked" and never left this device.
+      commitHydration(hydration, () => {
+        reconcileDrawings(canonicalId, prefixedDrawings);
+        reconcileBlankPages(canonicalId, remoteBlankPages);
+        reconcileTextNotes(canonicalId, prefixedNotes);
+        reconcilePageImages(canonicalId, remotePageImages);
+      });
     };
 
     syncDoc().catch(error => { hydration.cancel(); console.error(error); });

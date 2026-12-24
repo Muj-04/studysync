@@ -4,7 +4,7 @@ import { isDocumentRecoveryOnly, acknowledgeDocumentWrite, failDocumentWrite, ne
 import { enqueueDocumentWrite } from '@/lib/persistence/documentQueue';
 
 export type DocumentCollection = 'text_notes' | 'bookmarks' | 'key_terms' | 'blank_pages' | 'flashcards' | 'drawings' | 'page_image_annotations' | 'session_state';
-export interface DocumentReadBatch { accept(collection: DocumentCollection, rows: Record<string, unknown>[], observe: () => void): void }
+export interface DocumentReadBatch { accept(collection: DocumentCollection, rows: Record<string, unknown>[], observe: () => void, revisions?: Record<string, unknown>): void }
 const initializedScopes = new Set<string>();
 const snapshots = new Map<string, Record<string, number>>();
 const snapshotKey = (owner: string, doc: string, generation: string, collection: string) => JSON.stringify([owner, doc, generation, collection]);
@@ -30,7 +30,7 @@ export async function readDocumentCollection(collection: DocumentCollection, doc
       initializedScopes.add(JSON.stringify([ownerId, documentId, generation, collection, pageKey]));
     }
   };
-  if (batch) batch.accept(collection, data.rows, observe); else observe();
+  if (batch) batch.accept(collection, data.rows, observe, data.revisions); else observe();
   return data.rows;
 }
 function protocolError(error: { message?: string; code?: string }) {

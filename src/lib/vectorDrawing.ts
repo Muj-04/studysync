@@ -116,6 +116,24 @@ export function serializeDrawing(drawing: VectorDrawing): string {
   return JSON.stringify(drawing.base ? { v: 1, base: drawing.base, strokes } : { v: 1, strokes });
 }
 
+/**
+ * True when `local` holds everything `remote` holds: the same base layer and
+ * the same strokes in the same order, possibly followed by more. Strokes are
+ * only ever appended (the eraser is a stroke too), so this is what a page
+ * looks like after drawing on top of `remote`. Saving such a page over
+ * `remote` loses nothing. False whenever that cannot be shown (undo, a merge
+ * into the base layer, an older PNG that differs).
+ */
+export function drawingExtends(local: string | null | undefined, remote: string | null | undefined): boolean {
+  if (!local || !remote) return false;
+  if (local === remote) return true;
+  const mine = parseDrawing(local);
+  const theirs = parseDrawing(remote);
+  if ((mine.base ?? '') !== (theirs.base ?? '') || mine.strokes.length < theirs.strokes.length) return false;
+  if (isDrawingEmpty(theirs)) return false; // unreadable remote data: nothing can be shown
+  return theirs.strokes.every((stroke, index) => JSON.stringify(stroke) === JSON.stringify(mine.strokes[index]));
+}
+
 export function isDrawingEmpty(drawing: VectorDrawing): boolean {
   return !drawing.base && drawing.strokes.length === 0;
 }
