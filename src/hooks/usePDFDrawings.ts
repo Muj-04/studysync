@@ -168,10 +168,9 @@ export function usePDFDrawings(expectedOwner?: string | null) {
       void dbDeleteAllDrawings(documentId).then(() => {
         for (const key of baseRef.current.keys()) if (key.startsWith(prefix)) baseRef.current.delete(key);
         acknowledge();
-        // The clear is confirmed: the document's pages may take cloud copies
-        // again. (Left in place, this marker kept every later cloud drawing of
-        // the document out until the page was loaded again.)
-        if (!pendingKeys.current.has(`${prefix}*`)) editedKeys.current.delete(`${prefix}*`);
+        // The document's "cleared" mark stays in editedKeys for this page
+        // load: a read that left before the clear may still arrive, and its
+        // drawings must not come back.
       }).catch((error: unknown) => {
         console.warn('[Drawings] remote clear failed; local deletion retained:', error);
       }).finally(() => { clearing.current.delete(documentId); });

@@ -527,12 +527,12 @@ test('an unconfirmed "clear all" from an earlier visit no longer locks the docum
   tab.draw(1, ink(1, 2)); await settle();
   assert.equal(w.server.rows.get('1'), ink(1, 2), 'and the page can be drawn on and saved');
 
-  // A clear that is confirmed lets later cloud drawings of the document in.
+  // A clear that is confirmed leaves the document usable in the same visit.
   tab.render().clearAllDrawings('doc'); tab.render(); await settle();
   assert.equal(w.server.rows.has('1'), false); assert.deepEqual(tab.markers(), []);
-  w.server.rows.set('2', ink(9)); w.server.revisions.set('2', 1); // drawn on another device
   await tab.open();
-  assert.equal(tab.shown(2), ink(9));
+  tab.draw(1, ink(4)); await settle();
+  assert.equal(w.server.rows.get('1'), ink(4)); assert.deepEqual(tab.queue(), []); assert.deepEqual(tab.markers(), []);
 });
 
 test('text notes the cloud returns in another order are the same notes', async () => {
