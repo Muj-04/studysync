@@ -415,7 +415,6 @@ export default function LandingPage() {
         </div>
 
         <p style={{ textAlign: 'center', marginTop: 28, fontSize: 14, color: 'rgba(255,255,255,0.35)' }}>
-          All paid plans include a 7-day free trial.{' '}
           <Link href="/pricing" style={{ color: '#a78bfa', textDecoration: 'none' }}
             onMouseOver={(e) => { e.currentTarget.style.textDecoration = 'underline'; }}
             onMouseOut={(e) => { e.currentTarget.style.textDecoration = 'none'; }}

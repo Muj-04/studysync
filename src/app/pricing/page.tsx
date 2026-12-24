@@ -9,6 +9,7 @@ import LeftRail from '@/components/LeftRail';
 import NotificationBell from '@/components/NotificationBell';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getMyPrivateProfile } from '@/lib/supabase/profiles';
+import { openBillingPortal } from '@/lib/billing/openPortal';
 
 type Plan = 'free' | 'premium' | 'pro';
 
@@ -48,7 +49,7 @@ function Feature({ text, included = true }: { text: string; included?: boolean }
 
 function PlanCard({
   plan, label, subtitle, price, yearly, features, unavailable = [], popular = false,
-  current, loading, onChoose,
+  current, loading, onChoose, onManage,
 }: {
   plan: Plan;
   label: string;
@@ -61,10 +62,13 @@ function PlanCard({
   current: boolean;
   loading: boolean;
   onChoose: () => void;
+  /** Given for the plan the user pays for: the button then opens Stripe's portal (payment method, invoices, cancel). */
+  onManage?: () => void;
 }) {
   const Icon = plan === 'free' ? Zap : plan === 'premium' ? Crown : Sparkles;
   const formatted = plan === 'free' ? '0' : yearly ? price.toFixed(0) : price.toFixed(2);
-  const buttonLabel = current ? 'Current plan' : plan === 'free' ? 'Get Started Free' : `Get ${label}`;
+  const manage = current && plan !== 'free' ? onManage : undefined;
+  const buttonLabel = manage ? 'Manage subscription' : current ? 'Current plan' : plan === 'free' ? 'Get Started Free' : `Get ${label}`;
   return (
     <article className={`pricing-card ${popular ? 'popular' : ''} ${plan}`}>
       {popular && <div className="popular-label"><Sparkles size={12} /> Most Popular</div>}
@@ -77,10 +81,10 @@ function PlanCard({
       </ul>
       <button
         className={`plan-button ${plan}`}
-        disabled={current || loading}
-        onClick={onChoose}
+        disabled={loading || (current && !manage)}
+        onClick={manage ?? onChoose}
       >
-        {loading ? <><Loader2 size={15} className="pricing-spin" /> Opening checkout…</> : <>{buttonLabel}{!current && plan !== 'free' && <ArrowRight size={14} />}</>}
+        {loading ? <><Loader2 size={15} className="pricing-spin" /> {manage ? 'Opening…' : 'Opening checkout…'}</> : <>{buttonLabel}{!current && plan !== 'free' && <ArrowRight size={14} />}</>}
       </button>
     </article>
   );
@@ -98,9 +102,11 @@ export default function PricingPage() {
   const loadPlan = useCallback(() => {
     const supabase = createClient();
     return supabase.auth.getUser().then(async ({ data: { user } }) => {
-      if (!user) { setUserPlan(null); return; }
+      if (!user) { setUserPlan(null); return null; }
       const data = await getMyPrivateProfile(supabase);
-      setUserPlan((data?.plan as Plan) ?? 'free');
+      const plan = (data?.plan as Plan) ?? 'free';
+      setUserPlan(plan);
+      return plan;
     });
   }, []);
 
@@ -121,8 +127,26 @@ export default function PricingPage() {
     if (checkoutReturn === null || checkoutReturn === 'none') return;
     window.history.replaceState({}, '', '/pricing');
     if (checkoutReturn === 'success') {
-      const timer = setTimeout(() => { void loadPlan(); }, 1500);
-      return () => clearTimeout(timer);
+      // The plan changes when Stripe's confirmation reaches the server, usually
+      // within seconds, sometimes later. Check for about 30 seconds instead of
+      // once: a single early check left the page on "Free" until a reload.
+      let stopped = false;
+      let checks = 0;
+      let timer: ReturnType<typeof setTimeout>;
+      const check = async () => {
+        const plan = await loadPlan().catch(() => null);
+        if (stopped) return;
+        checks += 1;
+        if (plan && plan !== 'free') {
+          setToast({ type: 'success', message: `Payment confirmed. Your ${plan === 'pro' ? 'Pro' : 'Premium'} plan is active.` });
+        } else if (checks < 15) {
+          timer = setTimeout(check, 2000);
+        } else {
+          setToast({ type: 'success', message: 'Payment received. Your plan can take a minute to update: reload this page shortly.' });
+        }
+      };
+      timer = setTimeout(check, 1500);
+      return () => { stopped = true; clearTimeout(timer); };
     }
   }, [checkoutReturn, loadPlan]);
   useEffect(() => {
@@ -151,6 +175,13 @@ export default function PricingPage() {
       setToast({ type: 'error', message: error instanceof Error ? error.message : 'Something went wrong. Try again.' });
     } finally { setLoadingPlan(null); }
   }, [yearly]);
+
+  const handleManage = useCallback(async (plan: 'premium' | 'pro') => {
+    setLoadingPlan(plan);
+    const problem = await openBillingPortal('pricing');
+    if (problem) setToast({ type: 'error', message: problem });
+    setLoadingPlan(null);
+  }, []);
 
   const freeFeatures = FREE_FEATURE_KEYS.map((key) => t(key));
   const premiumFeatures = PREMIUM_FEATURE_KEYS.map((key) => t(key));
@@ -188,12 +219,12 @@ export default function PricingPage() {
             <PlanCard
               plan="premium" label="Premium" subtitle={t('price_premium_sub')} price={premiumPrice} yearly={yearly}
               features={premiumFeatures} popular current={userPlan === 'premium'} loading={loadingPlan === 'premium'}
-              onChoose={() => handleCheckout('premium')}
+              onChoose={() => handleCheckout('premium')} onManage={() => handleManage('premium')}
             />
             <PlanCard
               plan="pro" label="Pro" subtitle={t('price_pro_sub')} price={proPrice} yearly={yearly}
               features={proFeatures} current={userPlan === 'pro'} loading={loadingPlan === 'pro'}
-              onChoose={() => handleCheckout('pro')}
+              onChoose={() => handleCheckout('pro')} onManage={() => handleManage('pro')}
             />
           </section>
 

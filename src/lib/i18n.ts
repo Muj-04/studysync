@@ -611,6 +611,7 @@ const en = {
   set_data_voice_storage: 'Storage: voice notes and room PDFs (MB)',
   set_data_ai_requests: 'AI requests this month',
   set_data_upgrade_limits: 'Upgrade for higher limits →',
+  set_data_manage_subscription: 'Manage subscription',
   set_data_plan_limits: 'Plan Limits',
 
   // ── Workspace (additional) ──
@@ -654,7 +655,6 @@ const en = {
   price_pro_name: 'Pro',
   price_pro_sub: 'For power users',
   price_get_pro: 'Get Pro →',
-  price_faq_strip: 'All plans include a 7-day free trial on first upgrade. Cancel anytime — no questions asked. Prices shown in USD.',
   price_faq_contact: 'Questions? Contact support →',
   price_free_f1: 'Up to 3 documents',
   price_free_f2: '30 MB voice notes storage',
@@ -1463,6 +1463,7 @@ const ar: typeof en = {
   set_data_voice_storage: 'التخزين: الملاحظات الصوتية وملفات PDF للغرف (ميغابايت)',
   set_data_ai_requests: 'طلبات الذكاء الاصطناعي هذا الشهر',
   set_data_upgrade_limits: 'ترقية للحصول على حدود أعلى →',
+  set_data_manage_subscription: 'إدارة الاشتراك',
   set_data_plan_limits: 'حدود الخطة',
 
   // ── Workspace (additional) ──
@@ -1506,7 +1507,6 @@ const ar: typeof en = {
   price_pro_name: 'احترافي',
   price_pro_sub: 'للمستخدمين المتقدمين',
   price_get_pro: 'احصل على احترافي ←',
-  price_faq_strip: 'جميع الخطط تشمل تجربة مجانية لمدة 7 أيام عند الترقية الأولى. إلغاء في أي وقت — بدون أسئلة. الأسعار بالدولار الأمريكي.',
   price_faq_contact: 'أسئلة؟ تواصل مع الدعم →',
   price_free_f1: 'حتى 3 مستندات',
   price_free_f2: 'تخزين 30 ميغابايت للملاحظات الصوتية',

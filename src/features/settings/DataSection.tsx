@@ -7,6 +7,7 @@ import { getUserStorageStats, getLimitUsageStats, deleteAllVoiceNotesForUser, de
 import { PLAN_LIMITS, PLAN_LABELS } from '@/lib/planLimits';
 import { Divider, FieldLabel, SectionTitle, SubLabel, GhostBtn, StatusMsg } from './controls';
 import { ConfirmModal } from './ConfirmModal';
+import { openBillingPortal } from '@/lib/billing/openPortal';
 
 export function UsageBar({ used, max, label }: { used: number; max: number; label: string }) {
   const pct = Math.min(100, max > 0 ? (used / max) * 100 : 0);
@@ -46,6 +47,7 @@ export function DataSection() {
   const [clearDrawState, setClearDrawState] = useState<'idle' | 'confirm' | 'loading'>('idle');
   const [clearNotesState, setClearNotesState] = useState<'idle' | 'confirm' | 'loading'>('idle');
   const [exportLoading, setExportLoading] = useState(false);
+  const [portalLoading, setPortalLoading] = useState(false);
   const [error, setError] = useState('');
 
   const refreshStats = useCallback(() => {
@@ -167,6 +169,24 @@ export function DataSection() {
               <a href="/pricing" style={{ fontSize: 12, color: 'var(--accent)', textDecoration: 'none', display: 'inline-block', marginTop: 4 }}>
                 {t('set_data_upgrade_limits')}
               </a>
+            )}
+            {/* Payment method, invoices, cancel: Stripe's portal. */}
+            {limitStats.plan !== 'free' && (
+              <div style={{ marginTop: 12 }}>
+                <GhostBtn
+                  disabled={portalLoading}
+                  onClick={() => {
+                    setPortalLoading(true);
+                    setError('');
+                    void openBillingPortal('settings').then((problem) => {
+                      if (problem) setError(problem);
+                      setPortalLoading(false);
+                    });
+                  }}
+                >
+                  {t('set_data_manage_subscription')}
+                </GhostBtn>
+              </div>
             )}
           </div>
         )}
