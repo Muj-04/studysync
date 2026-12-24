@@ -9,6 +9,11 @@ import { saveTextNotes } from '@/lib/supabase/db';
 type NotesByPage = Record<string, TextNote[]>;
 
 /** Hydrate before saving; keep local notes available when a remote write fails. */
+/** One page's notes as comparable text. The cloud returns a page's notes in no particular order. */
+function comparable(pageNotes: TextNote[]): string {
+  return stableJson([...pageNotes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
+}
+
 export function useTextNotes(userId: string | null) {
   const [notes, setNotes] = useState<NotesByPage>({});
   const [ready, setReady] = useState(false);
@@ -31,7 +36,7 @@ export function useTextNotes(userId: string | null) {
     inFlight.current[key] = pageNotes;
     void saveTextNotes(key.slice(0, separator), key.slice(separator + 1), pageNotes, owner)
       .then(() => {
-        base.current[key] = stableJson(pageNotes);
+        base.current[key] = comparable(pageNotes);
         const stored = storageGet<NotesByPage>(pendingKey) ?? {};
         if (JSON.stringify(stored[key]) === JSON.stringify(pageNotes)) {
           delete stored[key];
@@ -58,7 +63,7 @@ export function useTextNotes(userId: string | null) {
         const changedBeforeEffect = local[key] !== previous.current[key];
         if (pending.current[key] || editedPages.current.has(key) || changedBeforeEffect) continue;
         merged[key] = pageNotes;
-        base.current[key] = stableJson(pageNotes);
+        base.current[key] = comparable(pageNotes);
       }
       notesRef.current = merged;
       return merged;
@@ -70,7 +75,7 @@ export function useTextNotes(userId: string | null) {
     const stored = storageGet<NotesByPage>(KEYS.TEXT_NOTES) ?? {};
     previous.current = stored;
     notesRef.current = stored;
-    base.current = Object.fromEntries(Object.entries(stored).map(([key, pageNotes]) => [key, stableJson(pageNotes)]));
+    base.current = Object.fromEntries(Object.entries(stored).map(([key, pageNotes]) => [key, comparable(pageNotes)]));
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setNotes(stored);
     setReady(true);
@@ -150,8 +155,8 @@ export function useTextNotes(userId: string | null) {
     for (const key of new Set([...Object.keys(pending.current), ...editedPages.current])) {
       if (!key.startsWith(prefix)) continue;
       const mine = notesRef.current[key] ?? [];
-      const mineJson = stableJson(mine);
-      const theirsJson = stableJson(remote[key] ?? []);
+      const mineJson = comparable(mine);
+      const theirsJson = comparable(remote[key] ?? []);
       const relation = mineJson === theirsJson ? 'same' : (base.current[key] ?? '[]') === theirsJson ? 'derived' : theirsJson === '[]' ? 'absent' : 'differs';
       let outcome: ReturnType<typeof resolveEditedDocumentScope>;
       try { outcome = resolveEditedDocumentScope(userId, documentId, 'text_notes', key.slice(prefix.length), relation); }

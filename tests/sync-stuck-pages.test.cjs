@@ -2,6 +2,8 @@
 // "blocked" and could never be sent again from that device: after a reload
 // with an unconfirmed save, or after drawing while the document was loading.
 const { test } = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
 const assert = require('node:assert/strict');
 const { loadSource } = require('./load-source.cjs');
 const { createHookHarness } = require('./hook-harness.cjs');
@@ -242,6 +244,12 @@ function world() {
         if (hydration.complete() !== false) render().reconcileDrawings('doc', remote);
         render(); await settle();
       },
+      /** The same read, one step at a time, for edits that land in between. */
+      async read() {
+        const hydration = beginDocumentHydration('alice', 'doc', ['drawings']);
+        const remote = Object.fromEntries(Object.entries(await db.fetchDrawings('doc', hydration)).map(([page, data]) => [`doc:${page}`, data]));
+        return { remote, certify: () => hydration.complete() !== false };
+      },
       retry: async () => { await collections.retryPendingDocumentWrites('alice'); await settle(); },
       queue: () => outboxModule.listDocumentWrites('alice').map(entry => entry.status),
       markers: () => JSON.parse(storage.get(`${KEYS.DRAWINGS}_pending`) ?? '[]'),
@@ -383,26 +391,193 @@ test('blank pages edited while the document was loading are saved again after th
   f.harness.unmount();
 });
 
-test('discarding a document\'s unsaved changes clears its cached annotations and markers, and nothing else', () => {
+test('discarding a document\'s unsaved changes drops its unsynced pages and markers, and nothing else', () => {
   const f = editorFixture();
   Object.assign(f.values, {
-    [KEYS.DRAWINGS]: { 'doc:1': 'mine', 'other:1': 'keep' }, [`${KEYS.DRAWINGS}_pending`]: ['doc:1', 'other:1'],
-    [KEYS.TEXT_NOTES]: { 'doc:1': [note('a', 'x')], 'other:2': [note('b', 'y')] },
+    [KEYS.DRAWINGS]: { 'doc:1': 'unsynced', 'doc:2': 'synced', 'doc:3': 'refused by the server', 'other:1': 'keep' }, [`${KEYS.DRAWINGS}_pending`]: ['doc:1', 'other:1'],
+    [KEYS.TEXT_NOTES]: { 'doc:1': [note('a', 'unsynced')], 'doc:4': [note('c', 'synced')], 'other:2': [note('b', 'y')] },
+    [`${KEYS.TEXT_NOTES}_pending_owner`]: { 'doc:1': [note('a', 'unsynced')], 'other:2': [note('b', 'y')] },
     [KEYS.BLANK_PAGES]: [{ id: 'p', documentId: 'doc' }, { id: 'q', documentId: 'other' }], [`${KEYS.BLANK_PAGES}_pending`]: ['doc', 'other'],
-    [KEYS.PAGE_IMAGES]: { doc: { 1: [] }, other: { 1: [] } }, [`${KEYS.PAGE_IMAGES}_pending`]: ['doc:1', 'other:1'],
+    [KEYS.PAGE_IMAGES]: { doc: { 1: ['unsynced'], 2: ['synced'] }, other: { 1: [] } }, [`${KEYS.PAGE_IMAGES}_pending`]: ['doc:1', 'other:1'],
     [KEYS.BOOKMARKS]: { doc: [{ id: 'bm' }], other: [{ id: 'bm2' }] },
     [KEYS.VOICE_NOTES]: [{ id: 'v', documentId: 'doc' }], [KEYS.ZOOM]: { doc: 1.5 }, [KEYS.DOC_MAP]: { 'a.pdf': 'doc' },
   });
   const { discardLocalDocumentEdits } = loadSource('src/lib/documentLocalData.ts', { ...f.mocks, './storage': f.mocks['@/lib/storage'], './pdfStore': { deletePdfBlob: async () => { throw Error('the PDF must stay'); } } }, f.cache);
-  discardLocalDocumentEdits('doc');
-  assert.deepEqual(f.values[KEYS.DRAWINGS], { 'other:1': 'keep' });
+  // Page 3 has no marker; its save sits in the queue that is being discarded.
+  discardLocalDocumentEdits('doc', [{ collection: 'drawings', pageKey: '3' }]);
+  assert.deepEqual(f.values[KEYS.DRAWINGS], { 'doc:2': 'synced', 'other:1': 'keep' }, 'a page that is merely cached stays');
   assert.deepEqual(f.values[`${KEYS.DRAWINGS}_pending`], ['other:1']);
-  assert.deepEqual(Object.keys(f.values[KEYS.TEXT_NOTES]), ['other:2']);
+  assert.deepEqual(Object.keys(f.values[KEYS.TEXT_NOTES]), ['doc:4', 'other:2']);
+  assert.deepEqual(Object.keys(f.values[`${KEYS.TEXT_NOTES}_pending_owner`]), ['other:2']);
   assert.deepEqual(f.values[KEYS.BLANK_PAGES], [{ id: 'q', documentId: 'other' }]);
   assert.deepEqual(f.values[`${KEYS.BLANK_PAGES}_pending`], ['other']);
-  assert.deepEqual(f.values[KEYS.PAGE_IMAGES], { other: { 1: [] } });
+  assert.deepEqual(f.values[KEYS.PAGE_IMAGES], { doc: { 2: ['synced'] }, other: { 1: [] } });
   assert.deepEqual(f.values[`${KEYS.PAGE_IMAGES}_pending`], ['other:1']);
-  assert.deepEqual(f.values[KEYS.BOOKMARKS], { other: [{ id: 'bm2' }] });
+  assert.deepEqual(f.values[KEYS.BOOKMARKS], { doc: [{ id: 'bm' }], other: [{ id: 'bm2' }] }, 'no bookmark save was discarded');
   assert.deepEqual(f.values[KEYS.VOICE_NOTES], [{ id: 'v', documentId: 'doc' }], 'recordings are not annotations');
   assert.deepEqual(f.values[KEYS.ZOOM], { doc: 1.5 }); assert.deepEqual(f.values[KEYS.DOC_MAP], { 'a.pdf': 'doc' });
+
+  // An unconfirmed "clear all" covers every page of the document.
+  Object.assign(f.values, { [KEYS.DRAWINGS]: { 'doc:2': 'drawn after the clear', 'other:1': 'keep' }, [`${KEYS.DRAWINGS}_pending`]: ['doc:*'] });
+  discardLocalDocumentEdits('doc');
+  assert.deepEqual(f.values[KEYS.DRAWINGS], { 'other:1': 'keep' }); assert.deepEqual(f.values[`${KEYS.DRAWINGS}_pending`], []);
+});
+
+test('deleting a document still removes every cached annotation of it', async () => {
+  const f = editorFixture();
+  Object.assign(f.values, { [KEYS.DRAWINGS]: { 'doc:2': 'synced', 'other:1': 'keep' }, [KEYS.TEXT_NOTES]: { 'doc:4': [note('c', 'synced')] },
+    [KEYS.PAGE_IMAGES]: { doc: { 2: ['synced'] } }, [KEYS.BOOKMARKS]: { doc: [{ id: 'bm' }] }, [KEYS.BLANK_PAGES]: [{ id: 'p', documentId: 'doc' }] });
+  const { deleteLocalDocument } = loadSource('src/lib/documentLocalData.ts', { ...f.mocks, './storage': f.mocks['@/lib/storage'], './pdfStore': { deletePdfBlob: async () => {} } }, f.cache);
+  await deleteLocalDocument('doc');
+  assert.deepEqual(f.values[KEYS.DRAWINGS], { 'other:1': 'keep' }); assert.deepEqual(f.values[KEYS.TEXT_NOTES], {});
+  assert.deepEqual(f.values[KEYS.PAGE_IMAGES], {}); assert.deepEqual(f.values[KEYS.BOOKMARKS], {}); assert.deepEqual(f.values[KEYS.BLANK_PAGES], []);
+});
+
+// ── found in review ────────────────────────────────────────────────────────
+test('a read taken before a save was confirmed decides nothing', async () => {
+  const data = new Map();
+  const earlier = outbox(data); // an earlier page load queued a save made on revision 4
+  read(earlier, { 1: 4 });
+  assert.equal(earlier.stageDocumentWrite(scope, [{ canvas_data: 'new' }]).status, 'pending');
+  const f = outbox(data); // the page was loaded again
+  f.markDocumentCollectionEdited('A', 'doc', 'drawings', '1');
+  await f.retryDocumentWrites('A', async () => 5, async () => 'A'); // the queued save is confirmed at revision 5
+  assert.deepEqual(f.listDocumentWrites('A'), []);
+  f.observeDocumentCollectionSnapshot(scope, { 1: 4 }); // a read that left before that
+  // Acting on it sent a save made on revision 4, which the server must refuse: a false, lasting conflict.
+  assert.equal(f.resolveEditedDocumentScope('A', 'doc', 'drawings', '1', 'derived'), 'waiting');
+  assert.equal(f.resolveEditedDocumentScope('A', 'doc', 'drawings', '1', 'differs'), 'waiting');
+  f.observeDocumentCollectionSnapshot(scope, { 1: 5 }); // the read that follows
+  assert.equal(f.resolveEditedDocumentScope('A', 'doc', 'drawings', '1', 'same'), 'settled');
+  assert.equal(f.stageDocumentWrite(scope, [{ canvas_data: 'next' }]).expectedRevision, 5);
+});
+
+test('content the cloud already holds settles the page even after a refused save', () => {
+  const f = outbox();
+  f.markDocumentCollectionEdited('A', 'doc', 'drawings', '1');
+  read(f, { 1: 4 });
+  f.stageDocumentWrite(scope, [{ canvas_data: 'mine' }]);
+  assert.equal(f.resolveEditedDocumentScope('A', 'doc', 'drawings', '1', 'differs'), 'conflict');
+  assert.equal(f.resolveEditedDocumentScope('A', 'doc', 'drawings', '1', 'derived'), 'conflict', 'a conflict is not sent on its own');
+  assert.equal(f.resolveEditedDocumentScope('A', 'doc', 'drawings', '1', 'same'), 'settled');
+  assert.deepEqual(f.listDocumentWrites('A'), [], 'nothing is left for the "changes weren\'t saved" panel');
+});
+
+test('a read that skipped one of its collections is not certified', () => {
+  const f = hydrationFixture();
+  const batch = f.hydration.beginDocumentHydration('A', 'doc', ['drawings', 'text_notes']);
+  batch.accept('text_notes', [], () => {}, {});
+  assert.equal(batch.complete(), false, 'the drawings were never read (the fetch gave up early)');
+});
+
+test('a stroke that ends in the same step as the read is certified is saved, not dropped', async () => {
+  const w = world();
+  w.server.rows.set('1', ink(1)); w.server.revisions.set('1', 3);
+  let tab = w.load(); await tab.open(); tab.close();
+  tab = w.load();
+  const { remote, certify } = await tab.read();
+  const ui = tab.render();
+  ui.seedDrawings(remote);
+  ui.saveDrawing('doc', 1, ink(1, 2)); await settle(); // the pen lifts and the save is queued; nothing has rendered since
+  assert.deepEqual(tab.queue(), ['blocked']);
+  assert.equal(certify(), true); ui.reconcileDrawings('doc', remote);
+  tab.render(); await settle();
+  assert.equal(w.server.rows.get('1'), ink(1, 2), 'compared with the stroke included, so it is sent');
+  assert.deepEqual(tab.queue(), []); assert.deepEqual(tab.markers(), []);
+});
+
+test('a stroke drawn on the old picture while a newer cloud copy was arriving is not sent over it', async () => {
+  const w = world();
+  w.server.rows.set('1', ink(1)); w.server.revisions.set('1', 3);
+  let tab = w.load(); await tab.open(); tab.close();
+  w.server.rows.set('1', ink(1, 50)); w.server.revisions.set('1', 9); // another device added a stroke
+  tab = w.load();
+  const { remote, certify } = await tab.read();
+  const ui = tab.render();
+  ui.seedDrawings(remote); // the newer copy is taken over, but is not on screen yet
+  ui.saveDrawing('doc', 1, ink(1, 2)); // the pen lifts on the old picture
+  certify(); ui.reconcileDrawings('doc', remote);
+  tab.render(); await settle(); await tab.retry();
+  assert.equal(w.server.rows.get('1'), ink(1, 50), 'the other device\'s stroke is intact');
+  assert.deepEqual(tab.queue(), ['conflict']);
+
+  // Once the newer copy is on screen, strokes build on it and go out normally.
+  const v = world();
+  v.server.rows.set('1', ink(1)); v.server.revisions.set('1', 3);
+  tab = v.load(); await tab.open(); tab.close();
+  v.server.rows.set('1', ink(1, 50)); v.server.revisions.set('1', 9);
+  tab = v.load(); await tab.open();
+  tab.draw(1, ink(1, 50, 2)); await settle();
+  assert.equal(v.server.rows.get('1'), ink(1, 50, 2)); assert.deepEqual(tab.queue(), []);
+});
+
+test('an unconfirmed "clear all" from an earlier visit no longer locks the document', async () => {
+  const w = world();
+  w.server.rows.set('1', ink(1)); w.server.revisions.set('1', 3);
+  let tab = w.load(); await tab.open();
+  w.server.online = false;
+  tab.render().clearAllDrawings('doc'); tab.render(); await settle();
+  assert.ok(tab.markers().includes('doc:*'), 'the clear never reached the cloud');
+  tab.close();
+
+  w.server.online = true;
+  tab = w.load(); await tab.open();
+  assert.equal(tab.shown(1), ink(1), 'what the cloud still holds is shown again, rather than cleared a second time unseen');
+  assert.deepEqual(tab.markers(), []);
+  tab.draw(1, ink(1, 2)); await settle();
+  assert.equal(w.server.rows.get('1'), ink(1, 2), 'and the page can be drawn on and saved');
+
+  // A clear that is confirmed lets later cloud drawings of the document in.
+  tab.render().clearAllDrawings('doc'); tab.render(); await settle();
+  assert.equal(w.server.rows.has('1'), false); assert.deepEqual(tab.markers(), []);
+  w.server.rows.set('2', ink(9)); w.server.revisions.set('2', 1); // drawn on another device
+  await tab.open();
+  assert.equal(tab.shown(2), ink(9));
+});
+
+test('text notes the cloud returns in another order are the same notes', async () => {
+  const f = editorFixture(); let attempts = 0;
+  const mine = [note('a', 'first'), note('b', 'second')];
+  f.values[KEYS.TEXT_NOTES] = { 'doc:1': mine }; f.values[`${KEYS.TEXT_NOTES}_pending_owner`] = { 'doc:1': mine };
+  const { useTextNotes } = loadSource('src/hooks/useTextNotes.ts', { ...f.mocks,
+    '@/lib/supabase/db': { saveTextNotes: async () => { attempts += 1; throw Error('No observed cloud revision'); } } }, f.cache);
+  const render = () => f.harness.render(() => useTextNotes('owner'));
+  render(); const ui = render(); await settle();
+  f.outbox.observeDocumentCollectionSnapshot({ ownerId: 'owner', documentId: 'doc', generation: 'gen', collection: 'text_notes', pageKey: '' }, { 1: 4 });
+  ui[3]('doc', { 'doc:1': [note('b', 'second'), note('a', 'first')] }); await settle();
+  assert.deepEqual(f.values[`${KEYS.TEXT_NOTES}_pending_owner`], {}, 'the page is no longer unsynced');
+  assert.equal(attempts, 1, 'and nothing was sent again');
+  f.harness.unmount();
+});
+
+test('a recording in progress is visible to code that is about to reload the page', () => {
+  const harness = createHookHarness();
+  const { useRecordingLifetime, isRecordingInProgress } = loadSource('src/hooks/useRecordingLifetime.ts', { react: harness.react });
+  const recorder = { current: null };
+  harness.render(() => useRecordingLifetime(recorder));
+  assert.equal(isRecordingInProgress(), false);
+  recorder.current = { mediaRecorder: { state: 'inactive' }, stream: { getTracks: () => [] }, intervalId: setInterval(() => {}, 1e6) };
+  assert.equal(isRecordingInProgress(), true);
+  harness.unmount();
+  assert.equal(isRecordingInProgress(), false, 'the recorder cleans up when it goes away');
+
+  const panel = fs.readFileSync(path.join(__dirname, '..', 'src/components/DocumentRecoveryPanel.tsx'), 'utf8');
+  assert.match(panel, /discardLocalDocumentEdits\(id, queued\);\s+if \(isRecordingInProgress\(\)\) \{\s+return [^;]+stop the recording/);
+});
+
+test('the workspace reads a document again after a failed read', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src/app/(app)/workspace/page.tsx'), 'utf8');
+  assert.match(source, /syncDoc\(\)\.then\(\(\) => \{ if \(!cancelled\) retry\.failures = 0; \}\)\.catch\(/);
+  assert.match(source, /window\.addEventListener\('online', readAgain, \{ once: true \}\);\s+retryTimer = setTimeout\(readAgain,/);
+  assert.match(source, /clearTimeout\(retryTimer\); window\.removeEventListener\('online', readAgain\);/);
+});
+
+test('the blank page canvas never saves over a picture it has not shown', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src/components/BlankPageCanvas.tsx'), 'utf8').replace(/\r\n/g, '\n');
+  // No stroke starts while a saved picture is still being decoded.
+  assert.match(source, /if \(tool === 'text'\) return;\n[^\n]*\n\s+if \(loadingSaved\.current\) return;/);
+  // A stroke that ends after a newer saved picture arrived is given up; the newer picture is shown.
+  assert.match(source, /if \(isForeignData\(latestData\.current\)\) \{ paintSaved\(latestData\.current\); return; \}\n\s+onSaveData\(blankPage\.id, canvas\.toDataURL\('image\/png'\)\);/);
+  // Its own saves coming back through the props are not painted again.
+  assert.match(source, /data !== shownData\.current && !\(data !== undefined && sentData\.current\.includes\(data\)\)/);
 });

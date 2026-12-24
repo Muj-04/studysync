@@ -20,6 +20,16 @@ export function usePDFPageImages(expectedOwner?: string | null) {
   // (as stable JSON): the cached copy at page load, then whatever the cloud
   // last sent or confirmed. A page not listed had no images.
   const base = useRef(new Map<string, string>());
+  // Cloud copies taken over by seedPageImages, until the render that shows
+  // them. Only then do they count as what later edits build on: an edit that
+  // arrives before that render was made on the older copy.
+  const adopted = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const [pageKey, text] of adopted.current) {
+      if (!pendingPages.current.has(pageKey) && !editedPages.current.has(pageKey)) base.current.set(pageKey, text);
+    }
+    adopted.current.clear();
+  }, [allPageImages]);
   useEffect(() => {
     pendingPages.current = new Set(storageGet<string[]>(pendingKey) ?? []);
     const stored = storageGet<Record<string, PageImagesMap>>(KEYS.PAGE_IMAGES) ?? {};
@@ -42,7 +52,7 @@ export function usePDFPageImages(expectedOwner?: string | null) {
   const previousOwner = useRef(expectedOwner);
   useEffect(() => {
     if (previousOwner.current && previousOwner.current !== expectedOwner) {
-      imagesRef.current = {}; pendingPages.current.clear(); editedPages.current.clear(); base.current.clear(); saves.clear(); userIdRef.current = expectedOwner ?? null;
+      imagesRef.current = {}; pendingPages.current.clear(); editedPages.current.clear(); base.current.clear(); adopted.current.clear(); saves.clear(); userIdRef.current = expectedOwner ?? null;
       // An account transition clears the visible cache; owner recovery remains separate.
       setAllPageImages({});
     }
@@ -102,8 +112,8 @@ export function usePDFPageImages(expectedOwner?: string | null) {
       const pageKey = `${docId}:${k}`;
       if (!pendingPages.current.has(pageKey) && !editedPages.current.has(pageKey)) {
         merged[Number(k)] = v;
-        // Clean pages take the cloud copy, which is then what later edits build on.
-        base.current.set(pageKey, stableJson(v ?? []));
+        // Clean pages take the cloud copy (see `adopted` for when it counts as the base).
+        adopted.current.set(pageKey, stableJson(v ?? []));
       }
     }
     const hasRemote = Object.keys(remote).length > 0;

@@ -116,12 +116,34 @@ const BlankPageCanvas = forwardRef<DrawingCanvasHandle, Props>(
     const isPenDown    = useRef(false);
 
     // The picture and images this canvas currently shows: what it was painted
-    // from, then whatever it last sent to be saved. Saved data that differs
-    // came from somewhere else (see "Newer saved data" below).
+    // from, then whatever it last sent to be saved. Saved data that is neither
+    // that nor one of this canvas's own recent saves came from somewhere else
+    // (see "Newer saved data" below). Its own saves come back through the
+    // props one render at a time, so with quick strokes an earlier one can
+    // arrive after a later one was already sent: those must not be repainted.
     const shownData   = useRef(blankPage.canvasData);
     const shownImages = useRef(blankPage.images);
-    const onSaveData = useCallback((id: string, data: string) => { shownData.current = data; saveData(id, data); }, [saveData]);
-    const onSaveImages = useCallback((id: string, next: CanvasImage[]) => { shownImages.current = next; saveImages(id, next); }, [saveImages]);
+    const sentData    = useRef<string[]>([]);
+    const sentImages  = useRef<string[]>([]);
+    const latestData  = useRef(blankPage.canvasData);
+    latestData.current = blankPage.canvasData;
+    // A saved picture is being decoded. No stroke may start meanwhile: it
+    // would be painted over, or saved without the picture.
+    const loadingSaved = useRef(false);
+    const onSaveData = useCallback((id: string, data: string) => {
+      shownData.current = data;
+      loadingSaved.current = false;
+      sentData.current = [...sentData.current, data].slice(-12);
+      saveData(id, data);
+    }, [saveData]);
+    const onSaveImages = useCallback((id: string, next: CanvasImage[]) => {
+      shownImages.current = next;
+      sentImages.current = [...sentImages.current, JSON.stringify(next)].slice(-12);
+      saveImages(id, next);
+    }, [saveImages]);
+    /** True when the saved picture in the props is neither shown nor one of this canvas's own saves. */
+    const isForeignData = (data: string | undefined) =>
+      data !== shownData.current && !(data !== undefined && sentData.current.includes(data));
     const lastPt       = useRef<{ x: number; y: number } | null>(null);
 
     const zoomRef     = useRef(zoom);
@@ -166,6 +188,27 @@ const BlankPageCanvas = forwardRef<DrawingCanvasHandle, Props>(
       if (tool !== 'line') cancelLine();
     }, [tool, cancelLine]);
 
+    /** Show a saved picture (or none) in place of whatever the canvas holds. */
+    const paintSaved = useCallback((data: string | undefined) => {
+      shownData.current = data;
+      // Undo steps hold the old picture; replaying one would save it over this one.
+      undoStack.current = [];
+      redoStack.current = [];
+      const ctx = canvasRef.current?.getContext('2d');
+      if (!ctx) return;
+      if (!data) { loadingSaved.current = false; ctx.clearRect(0, 0, PAGE_W, PAGE_H); return; }
+      loadingSaved.current = true;
+      const img = new Image();
+      img.onload = () => {
+        if (shownData.current !== data) return; // a newer picture, or a save, came first
+        ctx.clearRect(0, 0, PAGE_W, PAGE_H);
+        ctx.drawImage(img, 0, 0, PAGE_W, PAGE_H);
+        loadingSaved.current = false;
+      };
+      img.onerror = () => { if (shownData.current === data) loadingSaved.current = false; };
+      img.src = data;
+    }, []);
+
     // ── Canvas setup on page switch ────────────────────────────────────────
     useEffect(() => {
       cancelLine();
@@ -190,14 +233,10 @@ const BlankPageCanvas = forwardRef<DrawingCanvasHandle, Props>(
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, PAGE_W, PAGE_H);
 
-      shownData.current = blankPage.canvasData;
+      sentData.current = [];
+      sentImages.current = [];
       shownImages.current = blankPage.images;
-      if (blankPage.canvasData) {
-        const data = blankPage.canvasData;
-        const img = new Image();
-        img.onload = () => { if (shownData.current === data) ctx.drawImage(img, 0, 0, PAGE_W, PAGE_H); };
-        img.src = data;
-      }
+      paintSaved(blankPage.canvasData);
 
       setImages(blankPage.images ?? []);
       setSelectedId(null);
@@ -213,29 +252,19 @@ const BlankPageCanvas = forwardRef<DrawingCanvasHandle, Props>(
     // sent, unless a stroke is in progress.
     useEffect(() => {
       const data = blankPage.canvasData;
-      if (data === shownData.current || isPenDown.current || lineStateRef.current.phase !== 'idle') return;
-      shownData.current = data;
-      // Undo steps hold the old picture; replaying one would save it over the new one.
-      undoStack.current = [];
-      redoStack.current = [];
-      const ctx = canvasRef.current?.getContext('2d');
-      if (!ctx) return;
-      if (!data) { ctx.clearRect(0, 0, PAGE_W, PAGE_H); return; }
-      const img = new Image();
-      img.onload = () => {
-        if (shownData.current !== data) return; // a stroke or a newer picture came first
-        ctx.clearRect(0, 0, PAGE_W, PAGE_H);
-        ctx.drawImage(img, 0, 0, PAGE_W, PAGE_H);
-      };
-      img.src = data;
-    }, [blankPage.canvasData]);
+      if (!isForeignData(data)) return;
+      // A stroke in progress was started on the old picture. It is dealt with
+      // when the pen lifts (saveStrokes).
+      if (isPenDown.current || lineStateRef.current.phase !== 'idle') return;
+      paintSaved(data);
+    }, [blankPage.canvasData, paintSaved]);
 
     useEffect(() => {
       const next = blankPage.images;
       if (next === shownImages.current || interactionRef.current) return;
-      const changed = JSON.stringify(next ?? []) !== JSON.stringify(shownImages.current ?? []);
+      const text = JSON.stringify(next ?? []);
+      if (text === JSON.stringify(shownImages.current ?? []) || sentImages.current.includes(text)) return;
       shownImages.current = next;
-      if (!changed) return;
       setImages(next ?? []);
       setSelectedId(null);
     }, [blankPage.images]);
@@ -319,8 +348,14 @@ const BlankPageCanvas = forwardRef<DrawingCanvasHandle, Props>(
     // ── Stroke persistence ─────────────────────────────────────────────────
     const saveStrokes = useCallback(() => {
       const canvas = canvasRef.current;
-      if (canvas) onSaveData(blankPage.id, canvas.toDataURL('image/png'));
-    }, [blankPage.id, onSaveData]);
+      if (!canvas) return;
+      // A newer saved picture arrived while this stroke was being drawn on the
+      // old one. Saving now would put the old picture back over it (work from
+      // another device would be replaced). The stroke is given up and the
+      // newer picture is shown: one stroke to redraw, nothing lost unseen.
+      if (isForeignData(latestData.current)) { paintSaved(latestData.current); return; }
+      onSaveData(blankPage.id, canvas.toDataURL('image/png'));
+    }, [blankPage.id, onSaveData, paintSaved]);
 
     // ── Remote data load (for Realtime sync) ──────────────────────────────
     const loadData = useCallback((data: string) => {
@@ -363,6 +398,8 @@ const BlankPageCanvas = forwardRef<DrawingCanvasHandle, Props>(
       setSelectedId(null);
 
       if (tool === 'text') return;
+      // The saved picture is still being painted (a few milliseconds).
+      if (loadingSaved.current) return;
 
       if (tool === 'line') {
         const canvas = canvasRef.current;

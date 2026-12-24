@@ -33,7 +33,10 @@ export function beginDocumentHydration(owner: string, doc: string, collections: 
     complete() {
       if (!active) return false;
       active = false;
-      let certified = true;
+      // A collection that was never read (its fetch gave up early) leaves the
+      // read uncertified: nothing may be compared with it.
+      const accepted = new Set(pending.map(entry => entry.collection));
+      let certified = collections.every(collection => accepted.has(collection));
       for (const { collection, rows, observe, revisions } of pending) {
         if (current.get(key(collection)) !== token) { certified = false; continue; }
         // Cached pages the cloud has no rows for are retained by the UI. One

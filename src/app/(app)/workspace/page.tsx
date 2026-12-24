@@ -387,6 +387,7 @@ export default function WorkspacePage() {
   // document from the cloud again. That drops safety copies the server now
   // holds, so the "not saved" banner clears without a reload.
   const [cloudResync, setCloudResync] = useState(0);
+  const readRetry = useRef({ documentId: '', failures: 0 });
   useEffect(() => {
     if (!userId) return;
     const onRetried = (event: Event) => {
@@ -510,8 +511,23 @@ export default function WorkspacePage() {
       });
     };
 
-    syncDoc().catch(error => { hydration.cancel(); console.error(error); });
-    return () => { cancelled = true; hydration.cancel(); };
+    // A read that failed (offline, a request that did not answer) is tried
+    // again: when the connection returns, and after a pause that grows with
+    // each failure. Edits made meanwhile wait for a completed read; without
+    // another attempt they waited until the document was opened again.
+    const retry = readRetry.current.documentId === activeDocumentId ? readRetry.current : (readRetry.current = { documentId: activeDocumentId, failures: 0 });
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const readAgain = () => { if (!cancelled) setCloudResync(n => n + 1); };
+    syncDoc().then(() => { if (!cancelled) retry.failures = 0; }).catch(error => {
+      hydration.cancel();
+      console.error(error);
+      // The document was deleted or is not in the account: asking again changes nothing.
+      if (cancelled || (error as { code?: string } | null)?.code === 'DOCUMENT_CONFLICT') return;
+      retry.failures += 1;
+      window.addEventListener('online', readAgain, { once: true });
+      retryTimer = setTimeout(readAgain, Math.min(30_000 * 2 ** (retry.failures - 1), 300_000));
+    });
+    return () => { cancelled = true; hydration.cancel(); clearTimeout(retryTimer); window.removeEventListener('online', readAgain); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeDocumentId, userId, cloudResync]);
 

@@ -27,7 +27,16 @@ export function useBlankPages(expectedOwner?: string | null) {
   // them: the cached copy at page load, then whatever the cloud last sent or
   // confirmed. A document not listed had none.
   const base = useRef(new Map<string, string>());
-
+  // Cloud copies taken over by seedBlankPages, until the render that shows
+  // them. Only then do they count as what later edits build on: an edit that
+  // arrives before that render was made on the older copy.
+  const adopted = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const [id, text] of adopted.current) {
+      if (!pendingDocuments.current.has(id) && !editedDocuments.current.has(id)) base.current.set(id, text);
+    }
+    adopted.current.clear();
+  }, [blankPages]);
 
   useEffect(() => {
     mounted.current = true;
@@ -47,7 +56,7 @@ export function useBlankPages(expectedOwner?: string | null) {
   const previousOwner = useRef(expectedOwner);
   useEffect(() => {
     if (previousOwner.current && previousOwner.current !== expectedOwner) {
-      blankPagesRef.current = []; pendingDocuments.current.clear(); editedDocuments.current.clear(); versions.current.clear(); base.current.clear();
+      blankPagesRef.current = []; pendingDocuments.current.clear(); editedDocuments.current.clear(); versions.current.clear(); base.current.clear(); adopted.current.clear();
       // An account transition clears the visible cache; owner recovery remains separate.
       setBlankPages([]);
     }
@@ -127,8 +136,8 @@ export function useBlankPages(expectedOwner?: string | null) {
       if (pendingDocuments.current.has(id) || editedDocuments.current.has(id)) documents.delete(id);
     }
     if (documents.size === 0) return;
-    // Clean documents take the cloud copy, which is then what later edits build on.
-    for (const id of documents) base.current.set(id, comparable(pages.filter(page => page.documentId === id)));
+    // Clean documents take the cloud copy (see `adopted` for when it counts as the base).
+    for (const id of documents) adopted.current.set(id, comparable(pages.filter(page => page.documentId === id)));
     commit([
       ...blankPagesRef.current.filter((page) => !documents.has(page.documentId)),
       ...pages.filter((page) => documents.has(page.documentId)),

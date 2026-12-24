@@ -1,6 +1,6 @@
 import { storageSetWithRelief, writeCache } from '@/lib/storagePressure';
 import { retainDocumentSnapshot, releaseDocumentSnapshot } from '@/lib/documentRecovery';
-import { markDocumentCollectionEdited, resolveEditedDocumentScope } from '@/lib/documentOutbox';
+import { listDocumentWrites, markDocumentCollectionEdited, resolveEditedDocumentScope } from '@/lib/documentOutbox';
 import { drawingExtends } from '@/lib/vectorDrawing';
 import { useClientReady } from './useClientReady';
 import { useState, useCallback, useEffect, useRef } from 'react';
@@ -16,13 +16,36 @@ export function usePDFDrawings(expectedOwner?: string | null) {
   const editedKeys = useRef(new Set<string>());
   const versions = useRef(new Map<string, number>());
   const pendingStorageKey = `${KEYS.DRAWINGS}_pending`;
-  // Latest drawings, for callbacks that run after a render (reconcileDrawings).
+  // The drawings as of the last change, updated in the same step as the
+  // change itself. The state follows one render later, and a stroke can end in
+  // between: code that decides what to save must read this, never the state.
   const drawingsRef = useRef<Record<string, string>>({});
-  useEffect(() => { drawingsRef.current = drawings; }, [drawings]);
+  const apply = useCallback((next: Record<string, string>) => {
+    drawingsRef.current = next;
+    writeCache(KEYS.DRAWINGS, next);
+    setDrawings(next);
+  }, []);
   // What each page held before this tab's unsaved edits to it: the cached copy
   // at page load, then whatever the cloud last sent or confirmed. A page not
   // listed was empty.
   const baseRef = useRef(new Map<string, string>());
+  // Cloud copies taken over by seedDrawings, until the render that shows them.
+  // Only then do they count as what later strokes build on: a stroke that ends
+  // before that render was drawn on the older picture.
+  const adopted = useRef(new Map<string, string>());
+  // Documents whose "clear all" was started by this page load and is still on its way.
+  const clearing = useRef(new Set<string>());
+  const isClean = useCallback((key: string) => {
+    const documentClear = `${key.slice(0, key.indexOf(':'))}:*`;
+    return !pendingKeys.current.has(key) && !editedKeys.current.has(key)
+      && !pendingKeys.current.has(documentClear) && !editedKeys.current.has(documentClear);
+  }, []);
+  useEffect(() => {
+    for (const [key, data] of adopted.current) {
+      if (isClean(key) && drawingsRef.current[key] === data) baseRef.current.set(key, data);
+    }
+    adopted.current.clear();
+  }, [drawings, isClean]);
 
   const previousOwner = useRef(expectedOwner);
   const markPending = useCallback((keys: string[]) => {
@@ -52,6 +75,7 @@ export function usePDFDrawings(expectedOwner?: string | null) {
   useEffect(() => {
     if (previousOwner.current && previousOwner.current !== expectedOwner) {
       pendingKeys.current.clear(); editedKeys.current.clear(); versions.current.clear(); baseRef.current.clear(); userIdRef.current = expectedOwner ?? null;
+      adopted.current.clear(); clearing.current.clear(); drawingsRef.current = {};
       // An account transition clears the visible cache; owner recovery remains separate.
       setDrawings({});
     }
@@ -76,7 +100,8 @@ export function usePDFDrawings(expectedOwner?: string | null) {
 
   useEffect(() => {
     pendingKeys.current = new Set(storageGet<string[]>(pendingStorageKey) ?? []);
-    baseRef.current = new Map(Object.entries(storageGet<Record<string, string>>(KEYS.DRAWINGS) ?? {}));
+    drawingsRef.current = storageGet<Record<string, string>>(KEYS.DRAWINGS) ?? {};
+    baseRef.current = new Map(Object.entries(drawingsRef.current));
     mounted.current = true;
     createClient().auth.getUser().then(({ data: { user } }) => {
       if (mounted.current) userIdRef.current = user?.id ?? null;
@@ -99,11 +124,7 @@ export function usePDFDrawings(expectedOwner?: string | null) {
     const key = `${documentId}:${page}`;
     retainDocumentSnapshot(owner, documentId, `drawing:${page}`, data);
     const acknowledge = markPending([key]);
-    setDrawings((prev) => {
-      const next = { ...prev, [key]: data };
-      writeCache(KEYS.DRAWINGS, next);
-      return next;
-    });
+    apply({ ...drawingsRef.current, [key]: data });
     if (owner) {
       void dbSaveDrawing(documentId, String(page), data, owner).then(() => {
         acknowledge();
@@ -113,7 +134,7 @@ export function usePDFDrawings(expectedOwner?: string | null) {
         console.warn('[Drawings] remote save failed; local drawing retained:', error);
       });
     }
-  }, [markPending, expectedOwner]);
+  }, [markPending, expectedOwner, apply]);
 
   // Called once per document open to seed Supabase drawings into local state.
   // Keep unsynced work across reloads and edits made while this fetch was pending.
@@ -121,23 +142,18 @@ export function usePDFDrawings(expectedOwner?: string | null) {
   const seedDrawings = useCallback((remoteDrawings: Record<string, string>) => {
     if (Object.keys(remoteDrawings).length === 0) return;
     console.log('[StudySync] seedDrawings called, remote keys:', Object.keys(remoteDrawings));
-    const clean = ([key]: [string, string]) => {
-      const documentClear = `${key.slice(0, key.indexOf(':'))}:*`;
-      return !pendingKeys.current.has(key) && !editedKeys.current.has(key)
-        && !pendingKeys.current.has(documentClear) && !editedKeys.current.has(documentClear);
-    };
-    // Clean pages take the cloud copy, which is then what later edits build on.
-    for (const [key, data] of Object.entries(remoteDrawings).filter(clean)) baseRef.current.set(key, data);
-    setDrawings((prev) => {
-      const incoming = Object.fromEntries(Object.entries(remoteDrawings).filter(clean));
-      const merged = { ...prev, ...incoming };
-      const hasUpdates = Object.keys(incoming).some((k) => prev[k] !== incoming[k]);
-      console.log('[StudySync] seedDrawings hasUpdates:', hasUpdates);
-      if (!hasUpdates) return prev;
-      writeCache(KEYS.DRAWINGS, merged);
-      return merged;
-    });
-  }, []);
+    // Clean pages take the cloud copy.
+    const incoming = Object.entries(remoteDrawings).filter(([key]) => isClean(key));
+    const prev = drawingsRef.current;
+    const changed = incoming.filter(([key, data]) => prev[key] !== data);
+    // A copy that is already on screen is what later edits build on. One that
+    // differs counts only from the render that shows it (see `adopted`).
+    for (const [key, data] of incoming) if (prev[key] === data) baseRef.current.set(key, data);
+    console.log('[StudySync] seedDrawings hasUpdates:', changed.length > 0);
+    if (changed.length === 0) return;
+    for (const [key, data] of changed) adopted.current.set(key, data);
+    apply({ ...prev, ...Object.fromEntries(incoming) });
+  }, [apply, isClean]);
 
   const clearAllDrawings = useCallback((documentId: string) => {
     const prefix = `${documentId}:`;
@@ -146,24 +162,21 @@ export function usePDFDrawings(expectedOwner?: string | null) {
     // Include pages that an in-flight initial fetch has not hydrated yet.
     keys.add(`${documentId}:*`);
     const acknowledge = markPending([...keys].filter((key) => key.startsWith(prefix)));
-    setDrawings((prev) => {
-      const prefix = `${documentId}:`;
-      const next: Record<string, string> = {};
-      for (const [k, v] of Object.entries(prev)) {
-        if (!k.startsWith(prefix)) next[k] = v;
-      }
-      writeCache(KEYS.DRAWINGS, next);
-      return next;
-    });
+    apply(Object.fromEntries(Object.entries(drawingsRef.current).filter(([key]) => !key.startsWith(prefix))));
     if (expectedOwner ?? userIdRef.current) {
+      clearing.current.add(documentId);
       void dbDeleteAllDrawings(documentId).then(() => {
         for (const key of baseRef.current.keys()) if (key.startsWith(prefix)) baseRef.current.delete(key);
         acknowledge();
+        // The clear is confirmed: the document's pages may take cloud copies
+        // again. (Left in place, this marker kept every later cloud drawing of
+        // the document out until the page was loaded again.)
+        if (!pendingKeys.current.has(`${prefix}*`)) editedKeys.current.delete(`${prefix}*`);
       }).catch((error: unknown) => {
         console.warn('[Drawings] remote clear failed; local deletion retained:', error);
-      });
+      }).finally(() => { clearing.current.delete(documentId); });
     }
-  }, [markPending, expectedOwner]);
+  }, [markPending, expectedOwner, apply]);
 
   /**
    * Call right after a cloud read of the document was certified, with the
@@ -181,11 +194,28 @@ export function usePDFDrawings(expectedOwner?: string | null) {
     const owner = expectedOwner ?? userIdRef.current;
     if (!owner) return;
     const prefix = `${documentId}:`;
-    // A "clear all" still on its way decides every page of the document.
-    if (pendingKeys.current.has(`${prefix}*`) || editedKeys.current.has(`${prefix}*`)) return;
+    const clearAll = `${prefix}*`;
     let settled = false;
+    // A "clear all" this page load started and has not finished decides every page.
+    if (clearing.current.has(documentId)) return;
+    if (pendingKeys.current.has(clearAll)) {
+      // A "clear all" from an earlier page load was never confirmed. If its
+      // save is still queued, that goes first. Otherwise this read shows
+      // whether it reached the cloud: pages the cloud still holds come back
+      // (clearing them again here could remove work added on another device
+      // since), and the page checks below settle the rest.
+      if (listDocumentWrites(owner).some(entry => entry.documentId === documentId && entry.collection === 'drawings' && entry.status === 'pending')) return;
+      pendingKeys.current.delete(clearAll);
+      editedKeys.current.delete(clearAll);
+      settled = true;
+      const restore = Object.entries(remoteDrawings).filter(([key]) => key.startsWith(prefix) && !drawingsRef.current[key]);
+      if (restore.length) {
+        for (const [key, data] of restore) adopted.current.set(key, data);
+        apply({ ...drawingsRef.current, ...Object.fromEntries(restore) });
+      }
+    }
     for (const key of new Set([...pendingKeys.current, ...editedKeys.current])) {
-      if (!key.startsWith(prefix)) continue;
+      if (!key.startsWith(prefix) || key === clearAll) continue;
       const page = key.slice(prefix.length);
       const mine = drawingsRef.current[key] ?? '';
       const theirs = remoteDrawings[key] ?? '';
@@ -204,7 +234,7 @@ export function usePDFDrawings(expectedOwner?: string | null) {
       }
     }
     if (settled && storageGet(pendingStorageKey) !== null) storageSet(pendingStorageKey, [...pendingKeys.current]);
-  }, [expectedOwner, pendingStorageKey, saveDrawing]);
+  }, [expectedOwner, pendingStorageKey, saveDrawing, apply]);
 
   return { getDrawing, saveDrawing, seedDrawings, clearAllDrawings, reconcileDrawings };
 }
