@@ -1,0 +1,36 @@
+name: Reports waiting
+# Once a day: turns red while a user report is waiting for a moderator, so
+# GitHub emails the repository owner. This repository is public: the log says
+# only that reports are waiting, never what they contain.
+# Reports are read and closed on the site: Settings -> Privacy -> Open reports.
+on:
+  schedule:
+    - cron: '23 6 * * *' # 06:23 UTC = 09:23 Amman
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Look for open reports
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Set the SUPABASE_DB_URL repository secret first."
+            exit 1
+          fi
+          command -v psql > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq postgresql-client; }
+          # stderr is dropped so a connection error can never print the address.
+          waiting=$(psql "$SUPABASE_DB_URL" --no-psqlrc -v ON_ERROR_STOP=1 -At \
+            -c "select exists (select 1 from public.content_reports where status = 'open')" 2> /dev/null) || {
+            echo "::error::The database could not be read."
+            exit 1
+          }
+          case "$waiting" in
+            f) echo "No open reports." ;;
+            t) echo "::error::User reports are waiting. On the site: Settings, Privacy, Open reports."; exit 1 ;;
+            *) echo "::error::Unexpected answer from the database."; exit 1 ;;
+          esac
