@@ -142,6 +142,24 @@ test('the pricing text names the limits the code enforces', () => {
 });
 
 // ── repository ──────────────────────────────────────────────────────────────
+test('the paid plans promise nothing that the product has no way to deliver', () => {
+  // "Priority support" and "Early access to new features" were listed on the
+  // paid plans. Nothing in the product tells support requests apart by plan or
+  // releases a feature to some plans first. Put a line back only together with
+  // the thing it promises.
+  const public_ = ['src/app/page.tsx', 'src/app/pricing/page.tsx', 'src/components/LandingHero.tsx', 'src/lib/i18n.ts']
+    .map((file) => fs.readFileSync(file, 'utf8')).join('\n');
+  assert.doesNotMatch(public_, /priority support/i);
+  assert.doesNotMatch(public_, /early access/i);
+  assert.doesNotMatch(public_, /دعم أولوي|وصول مبكر/);
+  // Every feature line the pricing page asks for exists in both languages.
+  const pricing = fs.readFileSync('src/app/pricing/page.tsx', 'utf8');
+  const i18n = fs.readFileSync('src/lib/i18n.ts', 'utf8');
+  const keys = [...pricing.matchAll(/'(price_(?:prem|pro)_f\d+)'/g)].map((m) => m[1]);
+  assert.ok(keys.length >= 10);
+  for (const key of keys) assert.equal(i18n.split(`  ${key}: `).length - 1, 2, `${key} is defined once per language`);
+});
+
 test('the local agent settings file is ignored and not tracked', (t) => {
   assert.match(read('.gitignore'), /^\.claude\/settings\.local\.json$/m);
   let tracked;
