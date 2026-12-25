@@ -7,6 +7,7 @@ import { savePdfBlob, deletePdfBlob, getAllStoredDocIds, getStoredPdf } from '@/
 import { isDocumentRecoveryOnly } from '@/lib/documentOutbox';
 import { retainDocumentSnapshot } from '@/lib/documentRecovery';
 import { identifyPdf } from '@/lib/documentIdentity';
+import { closedTabIds, markTabOpen } from '@/lib/closedTabs';
 import { fetchDocuments } from '@/lib/supabase/db';
 
 let pdfjsCache: typeof import('pdfjs-dist') | null = null;
@@ -99,9 +100,13 @@ export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId
       };
       const pdfjs = await getPDFJS();
       const restored: PDFDocument[] = [];
+      // Tabs the user closed stay closed. (Read here, after the first pause:
+      // by now the workspace has re-opened the one it was asked to show.)
+      const closed = closedTabIds();
 
       for (const docId of storedIds) {
         if (ownerId && isDocumentRecoveryOnly(ownerId, docId)) continue;
+        if (closed.has(docId)) continue;
         const stored = await getStoredPdf(docId, ownerId ?? undefined);
         const blob = stored?.blob;
         if (!blob || cancelled) continue;
@@ -151,6 +156,8 @@ export function usePDF({ persist = true, ownerId }: { persist?: boolean; ownerId
         ? await identifyPdf(file, explicitId, ownerId ?? undefined)
         : { id: explicitId ?? crypto.randomUUID(), fingerprint: undefined };
       const isRestored = hasStoredDataForDoc(id);
+      // Adding a file again opens its tab again.
+      markTabOpen(id);
 
       let pageCount: number | undefined;
       if (isPPTX) {

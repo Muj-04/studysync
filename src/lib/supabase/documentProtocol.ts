@@ -70,15 +70,20 @@ export async function registerDocument(ownerId: string, doc: { id: string; name:
   const generation = knownDocumentGeneration(ownerId, doc.id) ?? crypto.randomUUID();
   remember(ownerId, doc.id, generation);
   await assertDocumentOwner(ownerId);
-  const { error } = await createClient().from('documents').insert({
-    id: doc.id, user_id: ownerId, generation, name: doc.name, type: doc.type,
-    page_count: doc.pageCount ?? null, updated_at: new Date().toISOString(),
-  });
-  if (error) {
+  // Two different files may share a name. Databases that still carry the old
+  // unique rule on (user_id, name) refuse the second one; there it is saved as
+  // "name (2)", "name (3)"… A migration removes the rule.
+  for (let copy = 1; ; copy++) {
+    const { error } = await createClient().from('documents').insert({
+      id: doc.id, user_id: ownerId, generation, name: copy === 1 ? doc.name : `${doc.name} (${copy})`, type: doc.type,
+      page_count: doc.pageCount ?? null, updated_at: new Date().toISOString(),
+    });
+    if (!error) break;
     // A concurrent registration/lost response is accepted only after identity readback.
     if (error.code === '23505') {
       const confirmed = await remoteDocument(ownerId, doc.id);
       if (confirmed === generation) return generation;
+      if (confirmed === null && copy < 20 && `${error.message} ${error.details ?? ''}`.includes('documents_user_id_name_key')) continue;
     }
     throw error;
   }

@@ -441,7 +441,7 @@ function DocCard({
         style={{
           position: 'absolute', top: 8, right: 8,
           display: 'flex', alignItems: 'center', gap: 4,
-          opacity: 0, transition: 'opacity 0.12s',
+          transition: 'opacity 0.12s',
         }}
       >
         <IconBtn title={isFavorite ? 'Unfavorite' : 'Favorite'} onClick={(e) => { e.stopPropagation(); onToggleFavorite(doc.id); }}>
@@ -562,7 +562,7 @@ function DocRow({
         className="opacity-0 group-hover:opacity-100"
         style={{
           display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0,
-          opacity: 0, transition: 'opacity 0.12s',
+          transition: 'opacity 0.12s',
         }}
       >
         <IconBtn title={isFavorite ? 'Unfavorite' : 'Favorite'} onClick={(e) => { e.stopPropagation(); onToggleFavorite(doc.id); }}>
