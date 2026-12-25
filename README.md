@@ -154,33 +154,65 @@ Notable migration-backed designs include:
 
 ### Database backups
 
-The Supabase Free plan has no automatic backups, so [`.github/workflows/db-backup.yml`](./.github/workflows/db-backup.yml) takes one every night at 01:17 UTC (and on demand from the Actions tab). It runs `pg_dump` 17 against production, checks the archive, encrypts it with AES-256 (the repository is public) and stores it as a workflow artifact for 30 days. The dump covers the database only; uploaded files (PDFs, voice notes, avatars) live in Supabase Storage and need a separate copy (`supabase storage cp -r ss:///<bucket> ./<bucket> --experimental --linked`).
+The Supabase Free plan has no automatic backups, so [`.github/workflows/db-backup.yml`](./.github/workflows/db-backup.yml) takes one every night at 01:17 UTC (and on demand from the Actions tab). Each run:
 
-**One-time setup** (Settings -> Secrets and variables -> Actions -> New repository secret):
+1. runs `pg_dump` 17 against production and checks that the archive is readable and holds the core tables;
+2. encrypts it to a **public key**. The matching private key is never given to GitHub, so nothing stored in this (public) repository or its settings can open a backup;
+3. stores it as a release in a **private repository**, keeps 30 days (and never fewer than the newest 7);
+4. loads the backup into a throwaway Postgres on the runner ([`scripts/db/restore-rehearsal.sh`](./scripts/db/restore-rehearsal.sh)): the schema is built from `supabase/migrations`, the data comes from the backup. If the backup cannot be restored, or production has a table or column the migrations do not create, the run fails that night and GitHub emails the repository owner. The backup is stored before this step, so a failed rehearsal never costs a backup.
 
-| Secret | Value |
-| --- | --- |
-| `SUPABASE_DB_URL` | Supabase -> Connect -> Session pooler URI (port 5432) with the database password filled in |
-| `BACKUP_PASSPHRASE` | A long random passphrase. Store a copy in your password manager: without it the backups cannot be opened. |
+Until the key and the private repository are set up, the workflow falls back to the old method (passphrase from a secret, workflow artifact) and prints a warning in the run. Artifacts of a public repository can be downloaded by any signed-in GitHub user, so finish the setup.
+
+The dump covers the database only. Uploaded files (PDFs, voice notes, avatars) live in Supabase Storage and are **not backed up by this workflow**; copy them separately (`supabase storage cp -r ss:///<bucket> ./<bucket> --experimental --linked`).
+
+**One-time setup**
+
+1. Make the key pair, on your own computer (GnuPG; it asks for a passphrase that protects the private key):
+
+   ```bash
+   gpg --quick-generate-key "StudySync backups" default default never
+   gpg --fingerprint "StudySync backups"                                  # note the fingerprint
+   gpg --armor --export "StudySync backups" > studysync-backup-public.asc
+   gpg --armor --export-secret-keys "StudySync backups" > studysync-backup-PRIVATE.asc
+   ```
+
+   Keep `studysync-backup-PRIVATE.asc` and its passphrase in your password manager and in one offline copy. **Without them no backup can be opened**, and nobody can recover them for you. Never put the private key in GitHub, in this repository, or in a chat.
+2. Create a private repository for the backups (for example `studysync-backups`), with a README so that it has a first commit.
+3. Create a fine-grained personal access token (GitHub -> Settings -> Developer settings): repository access limited to the backup repository, permission *Contents: Read and write*. Note its expiry date: when it expires the nightly run fails (and falls back to an artifact) until you replace it.
+4. In this repository: Settings -> Secrets and variables -> Actions.
+
+   | Kind | Name | Value |
+   | --- | --- | --- |
+   | Secret | `SUPABASE_DB_URL` | Supabase -> Connect -> Session pooler URI (port 5432) with the database password filled in |
+   | Secret | `BACKUP_REPO_TOKEN` | The token from step 3 |
+   | Variable | `BACKUP_PUBLIC_KEY` | The whole content of `studysync-backup-public.asc` |
+   | Variable | `BACKUP_REPO` | `<owner>/studysync-backups` |
+
+5. Run the workflow once from the Actions tab. Check that the log shows your key's fingerprint, that no warning about the passphrase or about artifacts is left, and that the *Restore rehearsal* step passed. Then delete the `BACKUP_PASSPHRASE` secret and the old `studysync-db-*` artifacts (Actions -> a run -> Artifacts), which were encrypted with it.
 
 **Restore steps**
 
-1. Actions -> *Database backup* -> pick a run -> download the `studysync-db-<timestamp>` artifact and unzip it.
-2. Decrypt: `gpg --decrypt --output studysync.dump studysync-<timestamp>.dump.gpg` (asks for the passphrase).
+1. Download `studysync-<timestamp>.dump.gpg` from the backup repository's Releases page. (A backup from before the setup above, or from a night when the private repository could not be reached: Actions -> *Database backup* -> the run -> the `studysync-db-<timestamp>` artifact.) The run's log and the release notes show the file's sha256; `sha256sum` on the download must print the same value.
+2. Decrypt, on the computer that holds the private key: `gpg --decrypt --output studysync.dump studysync-<timestamp>.dump.gpg` (asks for the key's passphrase; for a backup made with the old method, for the backup passphrase).
 3. Inspect: `pg_restore --list studysync.dump | less`.
 4. Restore, using PostgreSQL 17 client tools:
-   - **Into a new, empty Supabase project (full disaster recovery):** apply `supabase/migrations` first, then load the data only:
+   - **Into a new, empty Supabase project (full disaster recovery):** apply `supabase/migrations` first, empty the tables the migrations fill themselves, then load the data only:
 
      ```bash
+     # Rows the migrations insert (plan settings) would otherwise collide with the
+     # backup's rows: pg_restore then skips that table's data and keeps going.
+     psql "$NEW_DB_URL" -c 'TRUNCATE public.plan_limits'
      # replica mode skips triggers (ownership guards, notifications) while loading
      PGOPTIONS='-c session_replication_role=replica' pg_restore --dbname "$NEW_DB_URL" \
        --data-only --no-owner \
        --schema=public --schema=auth --schema=recording_private --schema=worker_private studysync.dump
      ```
 
-     Copy the Storage files back, then schedule the recording worker (see above).
+     Read the end of the output: `errors ignored on restore: N` means N tables or rows were **not** loaded. Copy the Storage files back, then schedule the recording worker (see above).
    - **One table or a few rows into production:** restore into a scratch database first, compare, then copy the rows you need. Never run `pg_restore --clean` against production.
 5. Afterwards, check sign-in, open a document, and play a voice note.
+
+**Rehearsing a restore yourself.** The nightly rehearsal covers the application's own schemas on a plain Postgres. It does not cover sign-in data (`auth`), Storage files, or a real Supabase project. Once, and again after larger schema changes, do the full disaster-recovery steps above into a new, empty Supabase project and sign in there. To repeat the nightly check by hand: `scripts/db/restore-rehearsal.sh studysync.dump postgresql://postgres:<password>@localhost:5432/<empty database>` (it refuses any database that is not on localhost or not empty).
 
 
 ## Security

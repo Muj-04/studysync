@@ -1,11 +1,26 @@
 name: Database backup
 # REL-02: nightly logical backup that works on the Supabase Free plan.
-# The repository is public, so the dump is encrypted (AES-256, GPG symmetric)
-# before it leaves the runner. Restore steps: README.md, "Database backups".
+# Setup and restore steps: README.md, "Database backups".
 #
-# Required repository secrets (Settings -> Secrets and variables -> Actions):
+# This repository is public, so three things hold for every run:
+#   - the dump is encrypted before it leaves the runner;
+#   - with BACKUP_PUBLIC_KEY set, it is encrypted to a public key whose private
+#     half never reaches GitHub: nothing stored here can open a backup;
+#   - with BACKUP_REPO set, it is stored in a private repository instead of a
+#     workflow artifact (artifacts of a public repository can be downloaded by
+#     any signed-in GitHub user).
+# After storing it, the run loads the backup into a throwaway Postgres on the
+# runner (scripts/db/restore-rehearsal.sh), so a backup that cannot be
+# restored turns the run red the same night.
+#
+# Repository secrets (Settings -> Secrets and variables -> Actions -> Secrets):
 #   SUPABASE_DB_URL     production session-pooler URI, port 5432, with password
-#   BACKUP_PASSPHRASE   long random passphrase; keep a copy outside GitHub
+#   BACKUP_REPO_TOKEN   fine-grained token: "Contents: Read and write" on the
+#                       private backup repository only
+#   BACKUP_PASSPHRASE   old method, used only while BACKUP_PUBLIC_KEY is not set
+# Repository variables (same page -> Variables):
+#   BACKUP_PUBLIC_KEY   ASCII-armored GPG public key (-----BEGIN PGP PUBLIC KEY BLOCK-----)
+#   BACKUP_REPO         owner/name of the private backup repository
 on:
   schedule:
     - cron: '17 1 * * *' # 01:17 UTC = 04:17 Amman
@@ -15,19 +30,57 @@ permissions:
 concurrency:
   group: db-backup
   cancel-in-progress: false
+env:
+  RETENTION_DAYS: 30
+  KEEP_AT_LEAST: 7 # newest backups that are never pruned, whatever their age
 jobs:
   backup:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      # Throwaway database for the restore rehearsal. It exists only for this
+      # run, on the runner; the password protects nothing.
+      rehearsal:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: rehearsal
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 12
     steps:
-      - name: Check secrets are configured
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check configuration
+        id: config
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          BACKUP_PUBLIC_KEY: ${{ vars.BACKUP_PUBLIC_KEY }}
+          BACKUP_REPO: ${{ vars.BACKUP_REPO }}
+          BACKUP_REPO_TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
         run: |
-          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
-            echo "::error::Set the SUPABASE_DB_URL and BACKUP_PASSPHRASE repository secrets first."
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Set the SUPABASE_DB_URL repository secret first."
             exit 1
+          fi
+          if [ -n "$BACKUP_PUBLIC_KEY" ]; then
+            echo "encryption=public-key" >> "$GITHUB_OUTPUT"
+          elif [ -n "$BACKUP_PASSPHRASE" ]; then
+            echo "encryption=passphrase" >> "$GITHUB_OUTPUT"
+            echo "::warning::Backups are still encrypted with a passphrase stored in GitHub. Set the BACKUP_PUBLIC_KEY variable (README, Database backups)."
+          else
+            echo "::error::Set the BACKUP_PUBLIC_KEY repository variable first (README, Database backups)."
+            exit 1
+          fi
+          if [ -n "$BACKUP_REPO" ] && [ -n "$BACKUP_REPO_TOKEN" ]; then
+            echo "destination=private-repo" >> "$GITHUB_OUTPUT"
+          else
+            echo "destination=artifact" >> "$GITHUB_OUTPUT"
+            echo "::warning::Backups are stored as workflow artifacts of a public repository. Set BACKUP_REPO and BACKUP_REPO_TOKEN (README, Database backups)."
           fi
 
       - name: Install PostgreSQL 17 client (matches the server major version)
@@ -39,10 +92,9 @@ jobs:
           sudo apt-get install -y -qq postgresql-client-17
           /usr/lib/postgresql/17/bin/pg_dump --version
 
-      - name: Dump, verify and encrypt
+      - name: Dump and check the archive
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
           umask 077
@@ -54,19 +106,100 @@ jobs:
           /usr/lib/postgresql/17/bin/pg_dump "$SUPABASE_DB_URL" \
             --format=custom --compress=9 --no-owner \
             --file "backup/studysync-$STAMP.dump"
-          # Fail the run if the archive is unreadable.
+          # Fail the run if the archive is unreadable or a core table is missing.
           /usr/lib/postgresql/17/bin/pg_restore --list "backup/studysync-$STAMP.dump" > backup/toc.txt
-          grep -q "TABLE DATA public documents" backup/toc.txt
+          for table in "public documents" "public profiles" "auth users"; do
+            grep -q "TABLE DATA $table " backup/toc.txt || { echo "::error::The archive has no data for $table."; exit 1; }
+          done
           ls -l "backup/studysync-$STAMP.dump"
-          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
-            --symmetric --cipher-algo AES256 \
-            --output "backup/studysync-$STAMP.dump.gpg" "backup/studysync-$STAMP.dump"
-          shred -u "backup/studysync-$STAMP.dump" backup/toc.txt
 
-      - name: Store encrypted backup
+      - name: Encrypt
+        id: encrypt
+        env:
+          ENCRYPTION: ${{ steps.config.outputs.encryption }}
+          BACKUP_PUBLIC_KEY: ${{ vars.BACKUP_PUBLIC_KEY }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          IN="backup/studysync-$STAMP.dump"
+          OUT="$IN.gpg"
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME"
+          if [ "$ENCRYPTION" = "public-key" ]; then
+            printf '%s\n' "$BACKUP_PUBLIC_KEY" > "$RUNNER_TEMP/backup-key.asc"
+            gpg --batch --quiet --import "$RUNNER_TEMP/backup-key.asc"
+            FINGERPRINT=$(gpg --batch --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+            [ -n "$FINGERPRINT" ] || { echo "::error::BACKUP_PUBLIC_KEY is not a usable GPG public key."; exit 1; }
+            if gpg --batch --with-colons --list-secret-keys | grep -q '^sec'; then
+              echo "::error::BACKUP_PUBLIC_KEY contains a PRIVATE key. Replace it with the public key and treat that key as leaked."
+              exit 1
+            fi
+            # Compare this with the fingerprint you noted when you made the key.
+            echo "Encrypting to key $FINGERPRINT"
+            gpg --batch --yes --trust-model always --recipient "$FINGERPRINT" \
+              --encrypt --output "$OUT" "$IN"
+          else
+            printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+              --symmetric --cipher-algo AES256 --output "$OUT" "$IN"
+          fi
+          [ -s "$OUT" ] || { echo "::error::Encryption produced no file."; exit 1; }
+          SHA256=$(sha256sum "$OUT" | cut -d ' ' -f 1)
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "sha256 of the encrypted backup: $SHA256"
+
+      - name: Store in the private backup repository
+        id: private
+        if: steps.config.outputs.destination == 'private-repo'
+        env:
+          GH_TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
+          BACKUP_REPO: ${{ vars.BACKUP_REPO }}
+          SHA256: ${{ steps.encrypt.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if [ "$BACKUP_REPO" = "$GITHUB_REPOSITORY" ]; then
+            echo "::error::BACKUP_REPO must be a separate, private repository."
+            exit 1
+          fi
+          if [ "$(gh api "repos/$BACKUP_REPO" --jq '.private')" != "true" ]; then
+            echo "::error::$BACKUP_REPO is not private. Nothing was uploaded there."
+            exit 1
+          fi
+          gh release create "db-$STAMP" "backup/studysync-$STAMP.dump.gpg" --repo "$BACKUP_REPO" \
+            --title "Database backup $STAMP" --notes "sha256: $SHA256"
+          # Prune: keep everything newer than RETENTION_DAYS and always the newest KEEP_AT_LEAST.
+          cutoff=$(date -u -d "$RETENTION_DAYS days ago" +%s)
+          gh api --paginate "repos/$BACKUP_REPO/releases?per_page=100" \
+            --jq '.[] | select(.tag_name | startswith("db-")) | [.created_at, .tag_name] | @tsv' \
+            | sort -r | tail -n "+$((KEEP_AT_LEAST + 1))" \
+            | while IFS=$'\t' read -r created tag; do
+                if [ "$(date -u -d "$created" +%s)" -lt "$cutoff" ]; then
+                  gh release delete "$tag" --repo "$BACKUP_REPO" --yes --cleanup-tag \
+                    || echo "::warning::Could not delete old backup $tag."
+                fi
+              done
+
+      # Fallback, so a night never passes without a stored backup: used while
+      # the private repository is not configured, and when storing there failed.
+      - name: Store as a workflow artifact
+        if: always() && steps.encrypt.outcome == 'success' && steps.private.outcome != 'success'
         uses: actions/upload-artifact@v4
         with:
           name: studysync-db-${{ env.STAMP }}
           path: backup/studysync-*.dump.gpg
           retention-days: 30
           if-no-files-found: error
+
+      # Runs after the backup is stored: a failed rehearsal turns the run red
+      # (GitHub emails the repository owner) but the backup is kept.
+      - name: Restore rehearsal
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          REHEARSAL_PUBLIC_LOG: '1'
+        run: bash scripts/db/restore-rehearsal.sh "backup/studysync-$STAMP.dump" "postgresql://postgres:rehearsal@localhost:5432/postgres"
+
+      - name: Remove the unencrypted dump
+        if: always()
+        run: |
+          shopt -s nullglob
+          for file in backup/*.dump backup/toc.txt; do shred -u "$file"; done
