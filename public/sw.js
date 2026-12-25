@@ -1,6 +1,10 @@
-const CACHE = 'studysync-v2'; // v2: new logo and icons, drops the cached old ones
+const CACHE = 'studysync-v3'; // v3: adds the offline page
 
-const PRECACHE = ['/manifest.json', '/icon-192.png', '/icon-512.png'];
+// Shown when a page cannot be loaded (no connection). It has to be cached at
+// install time: it is needed exactly when nothing can be fetched.
+const OFFLINE_PAGE = '/offline.html';
+
+const PRECACHE = ['/manifest.json', '/icon-192.png', '/icon-512.png', OFFLINE_PAGE];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -39,11 +43,13 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Network-first for navigation; fall back to cached root on offline
+  // Pages always come from the network. Without a connection, show the
+  // offline page instead of the browser's error screen. (Before, this fell back
+  // to a cached "/", which was never cached.)
   if (req.mode === 'navigate') {
     e.respondWith(
       fetch(req).catch(() =>
-        caches.match(req).then((hit) => hit ?? caches.match('/'))
+        caches.match(OFFLINE_PAGE).then((page) => page ?? Response.error())
       )
     );
   }

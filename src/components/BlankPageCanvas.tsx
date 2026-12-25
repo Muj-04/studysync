@@ -5,6 +5,7 @@ import {
 import type { BlankPage, CanvasImage, TextNote } from '@/types';
 import { getDrawingCursor, MAX_UNDO_HISTORY } from '@/lib/drawing';
 import type { Tool, PenType } from '@/lib/drawing';
+import { createTouchDrawing, type TouchDrawing, type TouchStep } from '@/lib/penInput';
 import {
   createTwoFingerGestureState,
   handleTwoFingerPanZoom,
@@ -378,6 +379,17 @@ const BlankPageCanvas = forwardRef<DrawingCanvasHandle, Props>(
     }
 
     // ── Drawing ────────────────────────────────────────────────────────────
+
+    // Which touch draws: the pencil when there is one; a resting palm is ignored.
+    const touchDrawingRef = useRef<TouchDrawing | null>(null);
+    const runTouch = (steps: (touches: TouchDrawing) => TouchStep[]) => {
+      const touches = (touchDrawingRef.current ??= createTouchDrawing());
+      for (const step of steps(touches)) {
+        if (step.type === 'stop') stopDraw();
+        else if (step.type === 'start') startDraw(evToLogical(step.touch));
+        else continueDraw(evToLogical(step.touch));
+      }
+    };
 
     const startDraw = (pos: { x: number; y: number }) => {
       // Image interaction takes priority for all tools
@@ -756,25 +768,10 @@ const BlankPageCanvas = forwardRef<DrawingCanvasHandle, Props>(
               }}
               onMouseUp={() => { if (tool !== 'text' && tool !== 'cursor') stopDraw(); }}
               onMouseLeave={() => { if (tool !== 'text' && tool !== 'cursor') stopDraw(); }}
-              onTouchStart={(e) => {
-                if (tool === 'text' || tool === 'cursor') return;
-                if (e.touches.length !== 1) {
-                  stopDraw();
-                  return;
-                }
-                e.preventDefault();
-                startDraw(evToLogical(e.touches[0]));
-              }}
-              onTouchMove={(e) => {
-                if (tool === 'text' || tool === 'cursor') return;
-                if (e.touches.length !== 1) {
-                  stopDraw();
-                  return;
-                }
-                e.preventDefault();
-                continueDraw(evToLogical(e.touches[0]));
-              }}
-              onTouchEnd={() => { if (tool !== 'text' && tool !== 'cursor') stopDraw(); }}
+              onTouchStart={(e) => { if (tool === 'text' || tool === 'cursor') return; runTouch((touches) => touches.start(e.targetTouches, e.touches)); }}
+              onTouchMove={(e) => { if (tool === 'text' || tool === 'cursor') return; runTouch((touches) => touches.move(e.targetTouches, e.touches)); }}
+              onTouchEnd={(e) => { if (tool !== 'text' && tool !== 'cursor') runTouch((touches) => touches.end(e.touches)); }}
+              onTouchCancel={(e) => { touchDrawingRef.current?.cancel(e.touches); }}
               style={{
                 display: 'block',
                 position: 'relative',

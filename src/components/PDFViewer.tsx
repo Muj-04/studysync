@@ -48,6 +48,9 @@ interface Props {
   allowPinchZoom?: boolean;
 }
 
+/** How long the page area must keep its new width before the page is drawn again. */
+const REFIT_AFTER_MS = 250;
+
 export default function PDFViewer({
   document, zoom = 1, onZoomChange, onCanvasDimensions, overlay,
   onPageReady, searchHighlights, searchActiveIndex, allowPinchZoom = false,
@@ -90,7 +93,30 @@ export default function PDFViewer({
     el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [searchActiveIndex]);
 
-  // PDF render — re-runs on page, url, or zoom change
+  // The page is drawn to fit the width it has. When that width changes (an iPad
+  // is turned, a side panel opens or closes) draw it again; before, it kept the
+  // old size until the next page turn. offsetWidth, not clientWidth, so that a
+  // scrollbar appearing cannot start a loop; and only once the size has settled.
+  const [fitWidth, setFitWidth] = useState(0);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let known = el.offsetWidth;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const observer = new ResizeObserver(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        const now = el.offsetWidth;
+        if (now === 0 || now === known) return;
+        known = now;
+        setFitWidth(now);
+      }, REFIT_AFTER_MS);
+    });
+    observer.observe(el);
+    return () => { observer.disconnect(); if (timer) clearTimeout(timer); };
+  }, []);
+
+  // PDF render — re-runs on page, url, or zoom change, and when the width changes
   useEffect(() => {
     const canvas   = canvasRef.current;
     const scrollEl = scrollRef.current;
@@ -213,7 +239,7 @@ export default function PDFViewer({
       textLayerInstanceRef.current?.cancel();
       textLayerInstanceRef.current = null;
     };
-  }, [document.url, document.currentPage, zoom]);
+  }, [document.url, document.currentPage, zoom, fitWidth]);
 
   // Ctrl / Cmd + scroll zoom
   useEffect(() => {

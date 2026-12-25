@@ -62,6 +62,7 @@ function ToolbarBtn({
       title={title}
       aria-label={title}
       aria-pressed={active}
+      className="tap-target"
       style={{
         width: 28, height: 28, flexShrink: 0,
         display: 'flex', alignItems: 'center', justifyContent: 'center',

@@ -2,6 +2,7 @@
 import { forwardRef, useRef, useEffect, useLayoutEffect, useState, useCallback, useImperativeHandle } from 'react';
 import { applyDrawingStyle, compactDrawing, compactPoints, EMPTY_DRAWING, getBaseImage, parseDrawing, renderDrawing, serializeDrawing, withStroke, type StrokeTool, type VectorDrawing } from '@/lib/vectorDrawing';
 import PDFViewer from './PDFViewer';
+import { createTouchDrawing, type TouchDrawing, type TouchStep } from '@/lib/penInput';
 import PDFSearchBar from './PDFSearchBar';
 import TextNotesLayer from './TextNotesLayer';
 import type { HighlightRect } from './PDFViewer';
@@ -526,6 +527,17 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
       strokePointsRef.current.push(pos);
     };
 
+    // Which touch draws: the pencil when there is one; a resting palm is ignored.
+    const touchDrawingRef = useRef<TouchDrawing | null>(null);
+    const runTouch = (steps: (touches: TouchDrawing) => TouchStep[]) => {
+      const touches = (touchDrawingRef.current ??= createTouchDrawing());
+      for (const step of steps(touches)) {
+        if (step.type === 'stop') stopDraw();
+        else if (step.type === 'start') startDraw(getPos(step.touch));
+        else continueDraw(getPos(step.touch));
+      }
+    };
+
     const stopDraw = () => {
       if (tool === 'line') return;
       if (!isDrawing.current) return;
@@ -865,25 +877,10 @@ const PDFWithDrawing = forwardRef<DrawingCanvasHandle, Props>(
             onMouseMove={(e) => { if (!canDrawNow) return; continueDraw(getPos(e.nativeEvent)); }}
             onMouseUp={() => canDrawNow && stopDraw()}
             onMouseLeave={() => canDrawNow && stopDraw()}
-            onTouchStart={(e) => {
-              if (!canDrawNow) return;
-              if (e.touches.length !== 1) {
-                stopDraw();
-                return;
-              }
-              e.preventDefault();
-              startDraw(getPos(e.touches[0]));
-            }}
-            onTouchMove={(e) => {
-              if (!canDrawNow) return;
-              if (e.touches.length !== 1) {
-                stopDraw();
-                return;
-              }
-              e.preventDefault();
-              continueDraw(getPos(e.touches[0]));
-            }}
-            onTouchEnd={() => canDrawNow && stopDraw()}
+            onTouchStart={(e) => { if (!canDrawNow) return; runTouch((touches) => touches.start(e.targetTouches, e.touches)); }}
+            onTouchMove={(e) => { if (!canDrawNow) return; runTouch((touches) => touches.move(e.targetTouches, e.touches)); }}
+            onTouchEnd={(e) => { if (canDrawNow) runTouch((touches) => touches.end(e.touches)); }}
+            onTouchCancel={(e) => { touchDrawingRef.current?.cancel(e.touches); }}
           />
 
           {/* Corner resize handles for the selected image.

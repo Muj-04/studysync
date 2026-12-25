@@ -13,6 +13,7 @@ import BrandMark from '@/components/BrandMark';
 import Wordmark from '@/components/Wordmark';
 import { useLanguage } from '@/contexts/LanguageContext';
 import type { TranslationKey } from '@/lib/i18n';
+import { isTouchScreen, menuStartsAsIcons } from '@/lib/screenLayout';
 
 /**
  * Shared left navigation rail used by the (app) route group. Replaces
@@ -48,12 +49,22 @@ export default function LeftRail() {
   // so pages get the full screen width instead of ~40% of it.
   const [isMobile, setIsMobile] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Tablets (an iPad): the rail starts as icons so the page gets the width.
+  // Opening it there lasts until the next visit and is not remembered: the
+  // remembered choice belongs to wide screens.
+  const [iconsByDefault, setIconsByDefault] = useState(false);
+  const [openedOnTablet, setOpenedOnTablet] = useState(false);
   useEffect(() => {
     const query = window.matchMedia('(max-width: 767px)');
-    const update = () => { setIsMobile(query.matches); if (!query.matches) setDrawerOpen(false); };
+    const update = () => {
+      setIsMobile(query.matches);
+      if (!query.matches) setDrawerOpen(false);
+      setIconsByDefault(menuStartsAsIcons(window.innerWidth, isTouchScreen()));
+    };
     update();
     query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
+    window.addEventListener('resize', update);
+    return () => { query.removeEventListener('change', update); window.removeEventListener('resize', update); };
   }, []);
   const [drawerPath, setDrawerPath] = useState(pathname);
   if (drawerPath !== pathname) { setDrawerPath(pathname); setDrawerOpen(false); }
@@ -63,7 +74,7 @@ export default function LeftRail() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [drawerOpen]);
-  const collapsed = isMobile ? false : storedCollapsed;
+  const collapsed = isMobile ? false : iconsByDefault ? !openedOnTablet : storedCollapsed;
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -78,6 +89,7 @@ export default function LeftRail() {
   }, []);
 
   const toggleCollapsed = () => {
+    if (iconsByDefault) { setOpenedOnTablet((open) => !open); return; }
     setCollapsed((current) => {
       const next = !current;
       try {
