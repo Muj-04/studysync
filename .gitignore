@@ -53,3 +53,8 @@ supabase/.temp/
 
 # Local Claude Code settings (per machine; they can pre-approve commands)
 .claude/settings.local.json
+
+# Browser test output
+/test-results/
+/playwright-report/
+/blob-report/
