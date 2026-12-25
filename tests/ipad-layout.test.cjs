@@ -195,3 +195,16 @@ test('small buttons get a larger tap area on touch screens only', () => {
   assert.match(read('src/components/PdfTopToolbar.tsx'), /className="tap-target"/);
   assert.match(read('src/components/DocTabsBar.tsx'), /className="opacity-0 group-hover:opacity-100 tap-target"/);
 });
+
+test('the installed app opens in the workspace, not on the landing page', () => {
+  const manifest = JSON.parse(read('public/manifest.json'));
+  // "/" is the public landing page: it shows first and then jumps to the
+  // workspace. Signed out, the workspace sends to the sign-in page itself.
+  assert.equal(manifest.start_url, '/workspace');
+  const { protectedPaths } = loadSource('src/lib/accessPolicy.ts');
+  assert.ok(protectedPaths.includes(manifest.start_url));
+  // Same app as before for a device that already installed it.
+  assert.equal(manifest.id, '/');
+  assert.equal(manifest.scope, '/');
+  assert.equal(manifest.display, 'standalone');
+});
