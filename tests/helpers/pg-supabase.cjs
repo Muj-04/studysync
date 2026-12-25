@@ -57,7 +57,8 @@ function supabaseOver(db, { role = 'service_role', userId = null } = {}) {
     const call = `SELECT * FROM public.${ident(name)}(${keys.map((k, i) => `${ident(k)} => $${i + 1}`).join(', ')})`;
     return as(async (tx) => {
       const { rows } = await tx.query(call, keys.map((k) => args[k]));
-      if (kind.rows[0].setof) return rows;
+      // SETOF a table type comes back as rows; SETOF a single value (jsonb, text) as a list of values.
+      if (kind.rows[0].setof) return rows.map((row) => (Object.keys(row).length === 1 && name in row ? row[name] : row));
       if (kind.rows[0].returns === 'void') return null;
       return rows[0]?.[name] ?? null;
     });
