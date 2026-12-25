@@ -1,5 +1,5 @@
 'use client';
-import { retainRecoveryAudio } from '@/lib/recoveryAudio';
+import { recoveryAudioIds, retainRecoveryAudio } from '@/lib/recoveryAudio';
 import { useRecordingLifetime } from './useRecordingLifetime';
 import { useState, useCallback, useRef, useEffect, useSyncExternalStore } from 'react';
 import type { VoiceNote } from '@/types';
@@ -124,6 +124,8 @@ export function useVoiceNotes(opts?: { onStorageLimitReached?: () => void }) {
   const pendingSaves = useRef(new Map<string, Promise<void>>());
   const retrySaves = useRef(new Map<string, () => Promise<void>>());
   const deletedNotes = useRef(new Set<string>());
+  // Recordings from an earlier visit whose upload this page load already retried.
+  const leftOverTried = useRef(new Set<string>());
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -225,6 +227,48 @@ export function useVoiceNotes(opts?: { onStorageLimitReached?: () => void }) {
     return () => { cancelled = true; };
   }, [notes, ready]);
 
+  /**
+   * Uploads one recording that this device holds the audio of (with the
+   * per-plan storage limit check). It is retried when the connection returns.
+   * `quiet` is for a recording left over from an earlier visit: the person is
+   * not looking at it, so a failure shows no message and no limit dialog.
+   */
+  const upload = useCallback((note: VoiceNote, owner: string, quiet = false): Promise<void> => {
+    const sync = (): Promise<void> => {
+      if (!mounted.current) return Promise.resolve();
+      const pending = pendingSaves.current.get(note.id);
+      if (pending) return pending;
+      const saving = (async () => {
+        const [profile, usedBytes] = await Promise.all([getProfile(), getStorageBytesUsed()]);
+        const isVip = profile?.isVip ?? false;
+        const plan  = (profile?.plan ?? 'free') as Plan;
+        const storageLimit = effectivePlanLimits(plan, isVip).storageBytes;
+        if (usedBytes + note.audioBlob.size > storageLimit) {
+          if (!quiet) onLimitRef.current?.();
+          return;
+        }
+        console.log('[VoiceNotes] calling saveVoiceNote id:', note.id);
+        if (!mounted.current) return;
+        const url = await saveVoiceNote(note, owner);
+        retrySaves.current.delete(note.id);
+        if (mounted.current) setNotes(prev => prev.map(current => current.id === note.id ? { ...current, syncStatus: 'saved' } : current));
+        console.log('[VoiceNotes] saveVoiceNote returned audioUrl:', url ? url.slice(0, 80) + '…' : null);
+      })().catch((error: unknown) => {
+        console.warn('[VoiceNotes] remote save failed; local recording retained:', error);
+        if (mounted.current && !deletedNotes.current.has(note.id)) {
+          setNotes(prev => prev.map(current => current.id === note.id ? { ...current, syncStatus: 'failed' } : current));
+          retrySaves.current.set(note.id, sync);
+          if (!quiet) alert(isDocumentNotRegisteredError(error)
+            ? 'Could not save this recording because this document isn\'t saved to your account yet. The audio is still available in this tab.'
+            : 'Could not save this recording. The audio is still available in this tab. Reconnect to retry.');
+        }
+      }).finally(() => { pendingSaves.current.delete(note.id); });
+      pendingSaves.current.set(note.id, saving);
+      return saving;
+    };
+    return sync();
+  }, [setNotes]);
+
   const startRecording = useCallback(async (documentId: string, pageNumber: number | string) => {
     console.log('[VoiceNotes] startRecording called — docId:', documentId, 'pageNumber:', pageNumber);
     if (recordingRef.current) return;
@@ -271,45 +315,30 @@ export function useVoiceNotes(opts?: { onStorageLimitReached?: () => void }) {
 
       setNotes((prev) => [...prev, note]);
 
-      // Upload to Supabase in background (with per-plan storage limit check)
-      if (userIdRef.current) {
-        const owner = userIdRef.current;
+      // Keep a copy on this device, then upload in the background.
+      const begin = (owner: string) => {
         void retainRecoveryAudio(owner, note).catch(() => { if (mounted.current) alert('Local audio backup failed. Export this recording before closing the tab.'); });
-        const sync = (): Promise<void> => {
-          if (!mounted.current) return Promise.resolve();
-          const pending = pendingSaves.current.get(note.id);
-          if (pending) return pending;
-          const saving = (async () => {
-            const [profile, usedBytes] = await Promise.all([getProfile(), getStorageBytesUsed()]);
-            const isVip = profile?.isVip ?? false;
-            const plan  = (profile?.plan ?? 'free') as Plan;
-            const storageLimit = effectivePlanLimits(plan, isVip).storageBytes;
-            if (usedBytes + blob.size > storageLimit) {
-              onLimitRef.current?.();
-              return;
-            }
-            console.log('[VoiceNotes] calling saveVoiceNote id:', note.id);
-            if (!mounted.current) return;
-            const url = await saveVoiceNote(note, owner);
-            retrySaves.current.delete(note.id);
-            if (mounted.current) setNotes(prev => prev.map(current => current.id === note.id ? { ...current, syncStatus: 'saved' } : current));
-            console.log('[VoiceNotes] saveVoiceNote returned audioUrl:', url ? url.slice(0, 80) + '…' : null);
-          })().catch((error: unknown) => {
-            console.warn('[VoiceNotes] remote save failed; local recording retained:', error);
-            if (mounted.current && !deletedNotes.current.has(note.id)) {
-              setNotes(prev => prev.map(current => current.id === note.id ? { ...current, syncStatus: 'failed' } : current));
-              retrySaves.current.set(note.id, sync);
-              alert(isDocumentNotRegisteredError(error)
-                ? 'Could not save this recording because this document isn\'t saved to your account yet. The audio is still available in this tab.'
-                : 'Could not save this recording. The audio is still available in this tab. Reconnect to retry.');
-            }
-          }).finally(() => { pendingSaves.current.delete(note.id); });
-          pendingSaves.current.set(note.id, saving);
-          return saving;
-        };
-        void sync();
+        void upload(note, owner);
+      };
+      if (userIdRef.current) {
+        begin(userIdRef.current);
       } else {
-        console.warn('[VoiceNotes] userIdRef is null — saveVoiceNote NOT called');
+        // This page's sign-in check has not answered yet, or it failed. Ask
+        // again now. Giving up here left the recording with no copy and no
+        // upload: it was gone after a reload, with no message.
+        void getSignedInUser().then(({ data: { user } }) => {
+          if (!mounted.current || deletedNotes.current.has(note.id)) return;
+          if (!user) {
+            console.warn('[VoiceNotes] no signed-in user — the recording stays on this device only');
+            setNotes(prev => prev.map(current => current.id === note.id ? { ...current, syncStatus: 'failed' } : current));
+            return;
+          }
+          userIdRef.current = user.id;
+          begin(user.id);
+        }).catch((error: unknown) => {
+          console.warn('[VoiceNotes] sign-in check failed; local recording retained:', error);
+          if (mounted.current) setNotes(prev => prev.map(current => current.id === note.id ? { ...current, syncStatus: 'failed' } : current));
+        });
       }
     };
 
@@ -331,7 +360,7 @@ export function useVoiceNotes(opts?: { onStorageLimitReached?: () => void }) {
     setIsRecording(true);
     setRecordingDuration(0);
     setRecordingContext({ documentId, pageNumber });
-  }, [acquireStream, setNotes]);
+  }, [acquireStream, setNotes, upload]);
 
   const stopRecording = useCallback(() => {
     const rec = recordingRef.current;
@@ -416,12 +445,50 @@ export function useVoiceNotes(opts?: { onStorageLimitReached?: () => void }) {
     setNotes(prev => prev.filter(note => note.documentId !== docId));
   }, [setNotes, store]);
 
+  /**
+   * Recordings of one document that an earlier visit left on this device
+   * without the cloud listing them: made offline, or the tab was closed before
+   * the upload finished. Nothing used to send them again after a reload.
+   *
+   * Only recordings found in this account's own copy store are sent: the list
+   * in localStorage does not say whose it is, and another account may have
+   * used this browser. Sending is safe to repeat (the server answers with the
+   * existing recording, and refuses one that was deleted).
+   */
+  const retryLeftOver = useCallback(async (documentId: string, remoteIds: Set<string>) => {
+    const owner = userIdRef.current;
+    if (!owner) return;
+    const left = store.getSnapshot().notes.filter(note => note.documentId === documentId
+      && note.audioBlob.size > 0 && note.syncStatus === undefined && !remoteIds.has(note.id)
+      && !deletedNotes.current.has(note.id) && !pendingSaves.current.has(note.id)
+      && !retrySaves.current.has(note.id) && !leftOverTried.current.has(note.id));
+    if (left.length === 0) return;
+    let mine: Set<string>;
+    try { mine = await recoveryAudioIds(owner); }
+    catch (error) { console.warn('[VoiceNotes] local copies could not be read; nothing was retried:', error); return; }
+    if (!mounted.current || userIdRef.current !== owner) return;
+    for (const note of left.filter(candidate => mine.has(candidate.id)).slice(0, 5)) {
+      if (deletedNotes.current.has(note.id)) continue;
+      leftOverTried.current.add(note.id);
+      void upload(note, owner, true);
+    }
+  }, [store, upload]);
+
   // Called from syncDoc after canonical docId is resolved. Adds any remote notes
-  // not already in local state (idempotent — duplicate IDs are skipped).
+  // not already in local state (idempotent — duplicate IDs are skipped). With
+  // the document id, `remote` is that document's full list: recordings it
+  // holds are marked as uploaded, and local ones it lacks are sent again.
   const seedVoiceNotes = useCallback((remote: Array<{
     id: string; documentId: string; pageNumber: number | string;
     duration: number; title?: string; audioUrl?: string; timestamp: string;
-  }>) => {
+  }>, documentId?: string) => {
+    const remoteIds = new Set(remote.map((r) => r.id));
+    if (documentId) {
+      setNotes((prev) => prev.some((n) => remoteIds.has(n.id) && n.audioBlob.size > 0 && n.syncStatus === undefined)
+        ? prev.map((n) => remoteIds.has(n.id) && n.audioBlob.size > 0 && n.syncStatus === undefined ? { ...n, syncStatus: 'saved' } : n)
+        : prev);
+      void retryLeftOver(documentId, remoteIds);
+    }
     setNotes((prev) => {
       const prevIds = new Set(prev.map((n) => n.id));
       const incoming: VoiceNote[] = remote
@@ -439,7 +506,7 @@ export function useVoiceNotes(opts?: { onStorageLimitReached?: () => void }) {
       console.log('[VoiceNotes] seedVoiceNotes — incoming:', remote.length, 'new to add:', incoming.length);
       return incoming.length > 0 ? [...prev, ...incoming] : prev;
     });
-  }, [setNotes]);
+  }, [setNotes, retryLeftOver]);
 
   return {
     notes,

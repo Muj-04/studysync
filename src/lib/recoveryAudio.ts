@@ -1,8 +1,11 @@
 import type { VoiceNote } from '@/types';
-import { createClient } from '@/lib/supabase/client';
+import { getSignedInUser } from '@/lib/supabase/signedInUser';
 interface AudioCopy { ownerId: string; documentId: string; id: string; blob: Blob; title?: string; pageNumber: number | string }
 async function database(owner: string): Promise<IDBDatabase> {
-  const { data: { user } } = await createClient().auth.getUser();
+  // The session stored on this device counts when the auth server cannot be
+  // reached. A plain getUser() failed offline, so a recording made offline,
+  // the one that needs this copy most, got none.
+  const { data: { user } } = await getSignedInUser();
   if (user?.id !== owner) throw new Error('Account changed before audio recovery');
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(`studysync_recovery_audio_${encodeURIComponent(owner)}`, 1);
@@ -25,6 +28,15 @@ export async function readRecoveryAudio(owner: string, documentId: string): Prom
   try { return await new Promise<AudioCopy[]>((resolve, reject) => {
     const request = db.transaction('audio', 'readonly').objectStore('audio').getAll();
     request.onsuccess = () => resolve((request.result as AudioCopy[]).filter(entry => entry.ownerId === owner && entry.documentId === documentId));
+    request.onerror = () => reject(request.error);
+  }); } finally { db.close(); }
+}
+/** Ids of the recordings this account made on this device and still holds a copy of. */
+export async function recoveryAudioIds(owner: string): Promise<Set<string>> {
+  const db = await database(owner);
+  try { return await new Promise<Set<string>>((resolve, reject) => {
+    const request = db.transaction('audio', 'readonly').objectStore('audio').getAllKeys();
+    request.onsuccess = () => resolve(new Set(request.result.map(String)));
     request.onerror = () => reject(request.error);
   }); } finally { db.close(); }
 }
