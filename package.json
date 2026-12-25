@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "node scripts/run-tests.cjs",
     "postinstall": "node scripts/sync-pdf-worker.cjs",
-    "prebuild": "node scripts/check-preview-environment.cjs && node scripts/sync-pdf-worker.cjs"
+    "prebuild": "node scripts/check-preview-environment.cjs && node scripts/sync-pdf-worker.cjs",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.98.0",
@@ -37,6 +38,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/postcss": "^4",
     "@types/dompurify": "^3.0.5",
     "@types/node": "^20",

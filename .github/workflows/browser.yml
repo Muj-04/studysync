@@ -1,0 +1,43 @@
+name: Browser checks
+# Opens the built app in real browsers, signed out: the public pages at iPad,
+# iPhone and desktop sizes (iPad and iPhone in WebKit, the engine behind
+# Safari), and what the installed app shows without a connection.
+# No database and no secrets are involved.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install the test browsers
+        run: npx playwright install --with-deps chromium webkit
+      # Public placeholders only, as in "Validate changes".
+      - name: Production build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+          NEXT_TELEMETRY_DISABLED: '1'
+      - name: Browser checks
+        run: npm run test:browser
+      - name: Keep the report when something failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-report
+          path: playwright-report/
+          retention-days: 7

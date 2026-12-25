@@ -293,6 +293,8 @@ Open [http://localhost:3000](http://localhost:3000).
 | `npm run start` | Run the production build locally |
 | `npm run lint` | Run ESLint |
 | `npx tsc --noEmit` | Run an explicit TypeScript check |
+| `npm test` | Run the unit and database tests (no browser, no network) |
+| `npm run test:browser` | Open the built app in real browsers, signed out: public pages at iPad, iPhone and desktop sizes, and the installed app without a connection. Run `npx playwright install chromium webkit` once, and `npm run build` first |
 
 ### Reports and blocking
 
