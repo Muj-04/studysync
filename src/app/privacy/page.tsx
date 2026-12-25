@@ -15,6 +15,10 @@ export default function PrivacyPage() {
         This page says what StudySync (&quot;we&quot;) collects when you use the service, why, who receives it, and
         how you can see or delete it. Questions: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
       </p>
+      <p>
+        StudySync is run by one person, its founder, and not yet by a company. When a company takes over, this
+        page will say so.
+      </p>
 
       <h2>1. What we collect</h2>
       <h3>Your account</h3>
@@ -83,8 +87,15 @@ export default function PrivacyPage() {
         <li>Sentry: error reports.</li>
         <li>Cloudflare: the check at sign-in.</li>
         <li>Google: only if you choose to sign in with Google.</li>
+        <li>GitHub: encrypted backups of the database. GitHub cannot open them.</li>
       </ul>
-      <p>These companies may process data in other countries than yours.</p>
+      <p>Where your data is:</p>
+      <ul>
+        <li>Your account and your study material are stored in South Korea (the database and the files).</li>
+        <li>The website runs on servers in the United States.</li>
+        <li>The encrypted backups are stored in the United States.</li>
+        <li>The other companies in the list may process data in other countries, mainly the United States.</li>
+      </ul>
 
       <h2>4. What other users can see</h2>
       <ul>
@@ -100,14 +111,24 @@ export default function PrivacyPage() {
         <li>We keep your data while you have an account.</li>
         <li>You can delete single items (a document, a note, a post, a comment) at any time.</li>
         <li>You can delete your account in Settings. This deletes your account and your content.</li>
-        <li>Deleted data can stay in backups for a limited time.</li>
+        <li>
+          We make an encrypted backup every night and keep each one for about 30 days. Deleted data can stay in
+          those backups until they are removed.
+        </li>
         <li>
           A report about a post, a comment or a message includes a copy of the reported text. We can keep that copy
           after the original is deleted, to deal with the report.
         </li>
       </ul>
 
-      <h2>6. Your choices and rights</h2>
+      <h2>6. Children</h2>
+      <p>
+        StudySync is not for children under 13. If you are under 18, use it only with the permission of a parent
+        or guardian. If we learn that a child under 13 has an account, we delete it. If you think this has
+        happened, write to <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+      </p>
+
+      <h2>7. Your choices and rights</h2>
       <ul>
         <li>You can download a copy of your data in Settings, under Data &amp; Storage.</li>
         <li>You can correct your profile in Settings.</li>
@@ -120,7 +141,7 @@ export default function PrivacyPage() {
         <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
       </p>
 
-      <h2>7. Changes to this page</h2>
+      <h2>8. Changes to this page</h2>
       <p>
         When we change this page we change the date at the top. If a change is important, we tell you in the app or
         by email before it applies.
