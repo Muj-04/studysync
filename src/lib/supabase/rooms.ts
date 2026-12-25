@@ -3,7 +3,16 @@ import { ROOM_DURATION_HOURS } from '@/lib/planLimits';
 
 // ── Study Rooms ───────────────────────────────────────────────────────────────
 
-export async function uploadRoomPdf(roomId: string, blob: Blob, docName: string): Promise<string | null> {
+/**
+ * Where a room's PDF is stored. The file's own name is not part of it: Storage
+ * refuses keys with Arabic letters and many symbols, and a "/" in the name
+ * would change the folder. The name people see is `study_rooms.document_name`.
+ */
+export function roomPdfPath(hostUserId: string, roomId: string): string {
+  return `${hostUserId}/rooms/${roomId}/document.pdf`;
+}
+
+export async function uploadRoomPdf(roomId: string, blob: Blob): Promise<string | null> {
   const uid = await userId(); if (!uid) return null;
   if (blob.size > 50 * 1024 * 1024) { console.error('[DB] uploadRoomPdf: file too large'); return null; }
   // Verify PDF magic bytes (%PDF)
@@ -12,7 +21,7 @@ export async function uploadRoomPdf(roomId: string, blob: Blob, docName: string)
     console.error('[DB] uploadRoomPdf: invalid PDF magic bytes');
     return null;
   }
-  const path = `${uid}/rooms/${roomId}/${docName}.pdf`;
+  const path = roomPdfPath(uid, roomId);
   const { error } = await sb().storage.from('pdfs').upload(path, blob, {
     contentType: 'application/pdf', upsert: true,
   });

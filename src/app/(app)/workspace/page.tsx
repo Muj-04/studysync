@@ -58,6 +58,7 @@ import PomodoroWidget from '@/components/PomodoroWidget';
 import GlobalSearch from '@/components/GlobalSearch';
 import OnboardingTour, { shouldShowTour, markTourCompletedLocally, saveTourCompletedToAccount, TOUR_METADATA_KEY } from '@/components/OnboardingTour';
 import { storageGet, storageSet, KEYS } from '@/lib/storage';
+import { clampPageIndex, pdfPageAt } from '@/lib/workspacePages';
 import { applyPreferences } from '@/lib/preferences';
 import { PLAN_LIMITS, PLAN_LABELS, STORAGE_LABELS, nextUpgradePlan, effectivePlanLimits } from '@/lib/planLimits';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -353,15 +354,22 @@ export default function WorkspacePage() {
   const handleReorderDocuments = useDocumentOrder(documents, reorderDocuments);
 
   // ── Virtual pages ─────────────────────────────────────────────────────────
-  const [virtualIndex, setVirtualIndex] = useState(0);
+  // The stored position can point past the end (blank pages removed on another
+  // device). Everything reads the clamped `virtualIndex`, so the page on screen
+  // and the page that is saved are always the same one.
+  const [storedVirtualIndex, setVirtualIndex] = useState(0);
   const docBlankPages = useMemo(() => activeDocument
     ? getBlankPagesForDocument(activeDocument.id)
     : [], [activeDocument, getBlankPagesForDocument]);
   const virtualSequence = useMemo(() => activeDocument
     ? buildVirtualSequence(activeDocument.pageCount, docBlankPages)
     : [], [activeDocument, docBlankPages]);
+  const virtualIndex = clampPageIndex(storedVirtualIndex, virtualSequence.length);
   const currentVP: VirtualPage | null = virtualSequence[virtualIndex] ?? null;
   const currentPdfPage = currentVP?.type === 'pdf' ? currentVP.pdfPage : null;
+  // The PDF page the left pane shows. On a blank page (split view keeps the
+  // PDF on the left) it is the page the blank page follows.
+  const leftPdfPage = pdfPageAt(currentVP);
 
   // Adjust before committing a new document so persistence never saves the
   // previous document's page under the newly active document ID.
@@ -375,13 +383,16 @@ export default function WorkspacePage() {
   // Save session (active doc + page) whenever either changes
   useEffect(() => {
     if (!activeDocumentId) return;
-    storageSet(KEYS.SESSION, { docId: activeDocumentId, virtualIndex });
+    // The stored position, not the clamped one: while a document's pages are
+    // still loading the clamped value is too small and would be saved as the
+    // reading position.
+    storageSet(KEYS.SESSION, { docId: activeDocumentId, virtualIndex: storedVirtualIndex });
     if (userIdRef.current) {
-      void dbSaveSessionState(activeDocumentId, virtualIndex).catch((error: unknown) => {
+      void dbSaveSessionState(activeDocumentId, storedVirtualIndex).catch((error: unknown) => {
         console.error('[Workspace] Could not sync reading position:', error);
       });
     }
-  }, [activeDocumentId, virtualIndex]);
+  }, [activeDocumentId, storedVirtualIndex]);
 
   // Load per-document data from Supabase when the active document changes.
   const commitHydration = useDocumentHydrationCommit();
@@ -535,15 +546,15 @@ export default function WorkspacePage() {
   }, [activeDocumentId, userId, cloudResync]);
 
   useEffect(() => {
-    if (currentPdfPage !== null) goToPage(currentPdfPage);
-  }, [currentPdfPage, goToPage]);
+    if (leftPdfPage !== null) goToPage(leftPdfPage);
+  }, [leftPdfPage, goToPage]);
 
   const goVirtualPrev = useCallback(
-    () => setVirtualIndex((i) => Math.max(0, i - 1)),
-    [],
+    () => setVirtualIndex((i) => Math.max(0, clampPageIndex(i, virtualSequence.length) - 1)),
+    [virtualSequence.length],
   );
   const goVirtualNext = useCallback(
-    () => setVirtualIndex((i) => Math.min(i + 1, virtualSequence.length - 1)),
+    () => setVirtualIndex((i) => Math.max(0, Math.min(i + 1, virtualSequence.length - 1))),
     [virtualSequence.length],
   );
   const goVirtualToPage = useCallback(
@@ -755,15 +766,15 @@ export default function WorkspacePage() {
   }, []);
   const handleRightZoomChange = useCallback((z: number) => setRightZoom(clampZoom(z)), []);
 
-  const currentDrawing = activeDocument && currentVP?.type === 'pdf'
-    ? getDrawing(activeDocument.id, currentVP.pdfPage)
+  const currentDrawing = activeDocument && leftPdfPage !== null
+    ? getDrawing(activeDocument.id, leftPdfPage)
     : undefined;
 
   const handleSaveDrawing = useCallback((data: string) => {
-    if (activeDocument && currentVP?.type === 'pdf') {
-      saveDrawing(activeDocument.id, currentVP.pdfPage, data);
+    if (activeDocument && leftPdfPage !== null) {
+      saveDrawing(activeDocument.id, leftPdfPage, data);
     }
-  }, [activeDocument, currentVP, saveDrawing]);
+  }, [activeDocument, leftPdfPage, saveDrawing]);
 
   // ── Split view ────────────────────────────────────────────────────────────
   const [splitMode, setSplitMode] = useState(false);
@@ -870,10 +881,13 @@ export default function WorkspacePage() {
     : 1;
   const pageKey = activeDocument ? `${activeDocument.id}:${pageIdentifier}` : '';
 
-  // leftNotesKey is the canonical text-note key for the centred/active page.
-  // It's a 1:1 alias of pageKey, lifted here so useSinglePageMode (and its
-  // handleLeftNotesChange) can be wired right after pageKey is computed.
-  const leftNotesKey = pageKey;
+  // leftNotesKey is the text-note key for what the left pane shows. It is the
+  // same as pageKey, except in split view on a blank page: the left pane then
+  // shows the PDF page (the blank page is on the right, with its own key), so
+  // notes typed on the left belong to the PDF page.
+  const leftNotesKey = activeDocument && showSplit && currentVP?.type === 'blank' && leftPdfPage !== null
+    ? `${activeDocument.id}:${leftPdfPage}`
+    : pageKey;
 
   // ── Single-page-mode rendering wiring (pure extraction — see useSinglePageMode) ──
   const {
@@ -1231,7 +1245,7 @@ export default function WorkspacePage() {
       const resp = await fetch(activeDocument.url);
       const blob = await resp.blob();
       const roomId = crypto.randomUUID();
-      const pdfPath = await uploadRoomPdf(roomId, blob, activeDocument.name);
+      const pdfPath = await uploadRoomPdf(roomId, blob);
       if (!pdfPath) throw new Error('upload failed');
       const created = await createRoom(roomId, activeDocument.name, pdfPath, limits.maxRoomMembers);
       if (!created) throw new Error('createRoom failed');
@@ -1245,9 +1259,9 @@ export default function WorkspacePage() {
 
   // ── Page image annotation handlers ───────────────────────────────────────
   const handleSavePageImages = useCallback((images: import('@/types').PDFPageImage[]) => {
-    if (!activeDocument || currentVP?.type !== 'pdf') return;
-    setPageImages(activeDocument.id, currentVP.pdfPage, images);
-  }, [activeDocument, currentVP, setPageImages]);
+    if (!activeDocument || leftPdfPage === null) return;
+    setPageImages(activeDocument.id, leftPdfPage, images);
+  }, [activeDocument, leftPdfPage, setPageImages]);
 
   const handleDeletePageImage = useCallback((pageNumber: number, imageId: string) => {
     if (!activeDocument) return;
@@ -1877,7 +1891,7 @@ export default function WorkspacePage() {
                         onExitTextTool={() => setLeftTool('pen')}
                         searchOpen={searchOpen}
                         onSearchClose={() => setSearchOpen(false)}
-                        pageImages={currentVP?.type === 'pdf' ? getPageImages(activeDocument.id, currentVP.pdfPage) : []}
+                        pageImages={leftPdfPage !== null ? getPageImages(activeDocument.id, leftPdfPage) : []}
                         onSavePageImages={handleSavePageImages}
                       />
                     )}

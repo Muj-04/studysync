@@ -5,7 +5,7 @@ import type { PDFDocument, VoiceNote, BlankPage, TextNote } from '@/types';
 import type { Tool, PenType } from '@/lib/drawing';
 import { getDrawingCursor } from '@/lib/drawing';
 import { Mic, Plus, Square } from 'lucide-react';
-import TextNotesLayer from './TextNotesLayer';
+import TextNotesLayer, { type TextNotesLayerHandle } from './TextNotesLayer';
 import type { RoomStrokePayload } from '@/lib/supabase/db';
 import { clampZoom } from './PDFViewer';
 import { compactDrawing, compactPoints, EMPTY_DRAWING, parseDrawing, renderDrawing, serializeDrawing, withStroke, type StrokeTool, type VectorDrawing } from '@/lib/vectorDrawing';
@@ -264,6 +264,8 @@ const ScrollPageItem = memo(function ScrollPageItem({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawCanvasRef = useRef<HTMLCanvasElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
+  // The page's text notes. The click layer below asks it to open an editor.
+  const notesLayerRef = useRef<TextNotesLayerHandle>(null);
   const [visible, setVisible] = useState(false);
   // nearViewport: true when within 2000px of viewport — drives virtualization
   const [nearViewport, setNearViewport] = useState(false);
@@ -827,6 +829,7 @@ const ScrollPageItem = memo(function ScrollPageItem({
             hit-test of that arrangement is fragile across browsers. */}
         {onSaveBlankNotes && blankNotes !== undefined && (
           <TextNotesLayer
+            ref={notesLayerRef}
             notes={blankNotes}
             onChange={(next) => onSaveBlankNotes(vp.blankPage.id, next)}
             toolActive={false}
@@ -840,7 +843,7 @@ const ScrollPageItem = memo(function ScrollPageItem({
             TextNotesLayer wrapper (z:10) so existing notes (which have
             pointer-events:auto inside the wrapper) keep capturing clicks
             for selection/edit. */}
-        {onSaveBlankNotes && tool === 'text' && (
+        {onSaveBlankNotes && blankNotes !== undefined && tool === 'text' && (
           <div
             style={{
               position: 'absolute', inset: 0,
@@ -850,21 +853,14 @@ const ScrollPageItem = memo(function ScrollPageItem({
               touchAction: 'manipulation',
             }}
             onClick={(e) => {
+              // The notes layer opens the editor and saves the note once it
+              // has text. The text tool stays on until the note is confirmed,
+              // as in page mode.
               const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
-              const x = ((e.clientX - rect.left) / rect.width)  * 100;
-              const y = ((e.clientY - rect.top)  / rect.height) * 100;
-              const newNote: TextNote = {
-                id: crypto.randomUUID(),
-                x: Math.max(0, Math.min(78, x)),
-                y: Math.max(0, Math.min(95, y)),
-                width: 20,
-                height: 5,
-                content: '',
-                fontSize: 13,
-                color: '#222222',
-              };
-              onSaveBlankNotes(vp.blankPage.id, [...(blankNotes ?? []), newNote]);
-              onExitTextTool?.();
+              notesLayerRef.current?.startNoteAt(
+                ((e.clientX - rect.left) / rect.width)  * 100,
+                ((e.clientY - rect.top)  / rect.height) * 100,
+              );
             }}
           />
         )}
@@ -942,6 +938,7 @@ const ScrollPageItem = memo(function ScrollPageItem({
           the dedicated z:5 overlay below. */}
       {onSavePdfNotes && pdfNotes !== undefined && (
         <TextNotesLayer
+          ref={notesLayerRef}
           notes={pdfNotes}
           onChange={(next) => onSavePdfNotes(vp.pdfPage, next)}
           toolActive={false}
@@ -953,7 +950,7 @@ const ScrollPageItem = memo(function ScrollPageItem({
           layering as the blank branch: above the drawing canvas (z:3) so
           empty clicks land here, below the TextNotesLayer wrapper (z:10)
           so existing notes still capture clicks. */}
-      {onSavePdfNotes && tool === 'text' && (
+      {onSavePdfNotes && pdfNotes !== undefined && tool === 'text' && (
         <div
           style={{
             position: 'absolute', inset: 0,
@@ -963,21 +960,12 @@ const ScrollPageItem = memo(function ScrollPageItem({
             touchAction: 'manipulation',
           }}
           onClick={(e) => {
+            // See the blank-page branch above.
             const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
-            const x = ((e.clientX - rect.left) / rect.width)  * 100;
-            const y = ((e.clientY - rect.top)  / rect.height) * 100;
-            const newNote: TextNote = {
-              id: crypto.randomUUID(),
-              x: Math.max(0, Math.min(78, x)),
-              y: Math.max(0, Math.min(95, y)),
-              width: 20,
-              height: 5,
-              content: '',
-              fontSize: 13,
-              color: '#222222',
-            };
-            onSavePdfNotes(vp.pdfPage, [...(pdfNotes ?? []), newNote]);
-            onExitTextTool?.();
+            notesLayerRef.current?.startNoteAt(
+              ((e.clientX - rect.left) / rect.width)  * 100,
+              ((e.clientY - rect.top)  / rect.height) * 100,
+            );
           }}
         />
       )}
