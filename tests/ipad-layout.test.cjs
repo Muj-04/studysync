@@ -119,3 +119,79 @@ test('the tool bar measures its space and scales to it', () => {
   assert.match(bar, /setFitScale\(toolbarScale\(pill!\.offsetWidth, space\.clientWidth\)\)/);
   assert.match(bar, /transform: fitScale < 1 \? `translateX\(-50%\) scale\(\$\{fitScale\}\)` : 'translateX\(-50%\)'/);
 });
+
+// ── installed app: the offline page ─────────────────────────────────────────
+const vm = require('node:vm');
+
+// Runs public/sw.js with stand-ins for the browser's cache and network.
+function serviceWorker({ online }) {
+  const listeners = {};
+  const stored = new Map();
+  const cache = {
+    addAll: async (paths) => { for (const p of paths) stored.set(p, { cachedPath: p }); },
+    put: async (req, res) => { stored.set(new URL(req.url).pathname, res); },
+  };
+  const context = {
+    URL, Promise,
+    Response: { error: () => ({ networkError: true }) },
+    self: {
+      location: { origin: 'https://app.example' },
+      addEventListener: (name, fn) => { listeners[name] = fn; },
+      skipWaiting: async () => {},
+      clients: { claim: async () => {} },
+    },
+    caches: {
+      open: async () => cache,
+      keys: async () => ['studysync-v2'],
+      delete: async () => true,
+      match: async (key) => stored.get(typeof key === 'string' ? key : new URL(key.url).pathname),
+    },
+    fetch: async (req) => { if (!online) throw new TypeError('Failed to fetch'); return { ok: true, fromNetwork: req.url, clone() { return this; } }; },
+  };
+  vm.runInNewContext(read('public/sw.js'), context);
+  const dispatch = async (name, event) => {
+    let result;
+    listeners[name]({ ...event, waitUntil: (p) => { result = p; }, respondWith: (p) => { result = p; } });
+    return result;
+  };
+  return { dispatch, stored };
+}
+const pageRequest = (pathname) => ({ method: 'GET', mode: 'navigate', url: 'https://app.example' + pathname });
+
+test('without a connection the installed app shows its offline page, not the browser error', async () => {
+  const sw = serviceWorker({ online: false });
+  await sw.dispatch('install', {});
+  assert.ok(sw.stored.has('/offline.html'), 'the offline page is cached when the app is installed');
+  const response = await sw.dispatch('fetch', { request: pageRequest('/workspace') });
+  assert.deepEqual(response, { cachedPath: '/offline.html' });
+});
+
+test('with a connection pages come from the network as before', async () => {
+  const sw = serviceWorker({ online: true });
+  await sw.dispatch('install', {});
+  const response = await sw.dispatch('fetch', { request: pageRequest('/workspace') });
+  assert.equal(response.fromNetwork, 'https://app.example/workspace');
+  // Next.js files and API calls are left to the browser.
+  assert.equal(await sw.dispatch('fetch', { request: { method: 'GET', mode: 'cors', url: 'https://app.example/api/ai' } }), undefined);
+  assert.equal(await sw.dispatch('fetch', { request: { method: 'GET', mode: 'no-cors', url: 'https://app.example/_next/static/x.js' } }), undefined);
+});
+
+test('the offline page needs nothing that is not cached with it', () => {
+  const page = read('public/offline.html');
+  const sw = read('public/sw.js');
+  const urls = [...page.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(urls, ['/icon-192.png']);
+  for (const url of urls) assert.ok(sw.includes(`'${url}'`), `${url} is precached`);
+  assert.doesNotMatch(page, /https?:\/\//, 'no outside fonts, scripts or styles');
+  // A new cache name makes installed copies pick up the offline page.
+  assert.match(sw, /const CACHE = 'studysync-v3'/);
+});
+
+// ── touch: small buttons ────────────────────────────────────────────────────
+test('small buttons get a larger tap area on touch screens only', () => {
+  const css = read('src/app/globals.css');
+  assert.match(css, /@media \(pointer: coarse\) \{\s+\.tap-target \{ position: relative; \}\s+\.tap-target::after \{ content: ''; position: absolute; inset: -10px -4px; \}\s+\}/);
+  assert.match(read('src/components/PageNavigation.tsx'), /className="tap-target"/);
+  assert.match(read('src/components/PdfTopToolbar.tsx'), /className="tap-target"/);
+  assert.match(read('src/components/DocTabsBar.tsx'), /className="opacity-0 group-hover:opacity-100 tap-target"/);
+});

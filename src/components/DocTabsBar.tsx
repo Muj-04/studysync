@@ -238,7 +238,7 @@ function TabVisual({
           onClick={(e) => { e.stopPropagation(); onClose(); }}
           onPointerDown={(e) => e.stopPropagation()}
           aria-label={`Close ${doc.name}`}
-          className="opacity-0 group-hover:opacity-100"
+          className="opacity-0 group-hover:opacity-100 tap-target"
           style={{
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             width: 18, height: 18, borderRadius: 4,

@@ -37,6 +37,7 @@ function NavBtn({
       onClick={onClick}
       disabled={disabled}
       aria-label={ariaLabel}
+      className="tap-target"
       style={{
         width: 24, height: 24, flexShrink: 0,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
