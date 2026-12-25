@@ -434,10 +434,19 @@ test('the privacy policy and the terms exist, are linked, and say they are draft
     assert.match(page, /SUPPORT_EMAIL/);
   }
   // Every outside service the app uses is named in the privacy policy.
-  for (const company of ['Supabase', 'Vercel', 'Stripe', 'Anthropic', 'LiveKit', 'Sentry', 'Cloudflare', 'Google']) {
+  for (const company of ['Supabase', 'Vercel', 'Stripe', 'Anthropic', 'LiveKit', 'Sentry', 'Cloudflare', 'Google', 'GitHub']) {
     assert.match(privacy, new RegExp(`<li>${company}: `), company);
   }
   assert.match(privacy, /We do not record your screen/);
+  // The owner's decisions of 25 December 2026 (src/lib/legal.ts).
+  assert.match(terms, /at least 13 years old/);
+  assert.match(terms, /under 18, you need the permission of a parent or guardian/);
+  assert.match(terms, /yearly plan: if you ask within 7 days of paying/);
+  assert.match(terms, /Monthly plans are not refunded/);
+  assert.match(privacy, /not for children under 13/);
+  // Backup retention in the policy follows the workflow.
+  assert.match(privacy, /keep each one for about 30 days/);
+  assert.match(read('.github/workflows/db-backup.yml'), /RETENTION_DAYS: 30\b/);
   assert.doesNotMatch(read('src/instrumentation-client.ts'), /replayIntegration/, 'which is true only while replay stays off');
 
   const frame = read('src/components/LegalPage.tsx');
