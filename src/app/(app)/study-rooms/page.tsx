@@ -461,7 +461,7 @@ export default function StudyRoomsPage() {
     const documentName = createFile.name.replace(/\.pdf$/i, '').trim() || t('sr_default_doc');
     let pdfPath: string | null = null;
     try {
-      pdfPath = await uploadRoomPdf(roomId, createFile, documentName);
+      pdfPath = await uploadRoomPdf(roomId, createFile);
       if (!pdfPath) throw new Error(t('sr_err_upload'));
 
       const created = await createRoom(roomId, documentName, pdfPath, roomLimits.maxRoomMembers);

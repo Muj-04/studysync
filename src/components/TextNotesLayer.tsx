@@ -1,7 +1,10 @@
 'use client';
-import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
+import { forwardRef, useState, useRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect } from 'react';
 import { Trash2 } from 'lucide-react';
 import type { TextNote, NoteCategory } from '@/types';
+import {
+  changeTextNote, newTextNote, notesOnScreen, savedNotes, type TextNoteDraft,
+} from '@/lib/textNoteDrafts';
 
 // Category-picker dots. Mirrors the Notes-tab token mapping
 // (NotesTabContent.tsx). Order = display order in the toolbar.
@@ -356,11 +359,21 @@ interface Props {
   onExitTextTool?: () => void;
 }
 
-export default function TextNotesLayer({
+/** For a page that places notes with its own click layer (scroll mode). */
+export interface TextNotesLayerHandle {
+  /** Open the editor for a new note at a point given in percent of the page. */
+  startNoteAt: (xPercent: number, yPercent: number) => void;
+}
+
+const TextNotesLayer = forwardRef<TextNotesLayerHandle, Props>(function TextNotesLayer({
   notes, onChange, toolActive, onExitTextTool,
-}: Props) {
+}, ref) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingId, setEditingId]   = useState<string | null>(null);
+  // The note being typed while it has no text. It is not saved (see
+  // textNoteDrafts.ts) and disappears when its editor closes.
+  const [draft, setDraft] = useState<TextNoteDraft | null>(null);
+  const activeDraft = draft && draft.note.id === editingId ? draft : null;
   // Cursor indicator position (only used when toolActive)
   const [hoverPos, setHoverPos]     = useState<{ x: number; y: number } | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -391,27 +404,25 @@ export default function TextNotesLayer({
     if (!toolActive) setHoverPos(null);
   }
 
+  // Opens an editor for a new note. Nothing is saved until it has text.
+  const startNoteAt = useCallback((xPercent: number, yPercent: number) => {
+    const note = newTextNote(crypto.randomUUID(), xPercent, yPercent);
+    setDraft({ note, index: savedNotes(notesRef.current).length });
+    setEditingId(note.id);
+    setSelectedId(note.id);
+    setHoverPos(null);
+  }, []);
+
+  useImperativeHandle(ref, () => ({ startNoteAt }), [startNoteAt]);
+
   const handleCreateClick = useCallback((e: React.MouseEvent) => {
     if (!toolActive || !wrapperRef.current) return;
     const rect = wrapperRef.current.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width)  * 100;
-    const y = ((e.clientY - rect.top)  / rect.height) * 100;
-
-    const newNote: TextNote = {
-      id: crypto.randomUUID(),
-      x: Math.max(0, Math.min(78, x)),
-      y: Math.max(0, Math.min(95, y)),
-      width: 20,  // narrower initial width
-      height: 5,  // kept for API compat; actual height is CSS auto
-      content: '',
-      fontSize: 13,
-      color: '#222222',
-    };
-    onChange([...notesRef.current, newNote]);
-    setEditingId(newNote.id);
-    setSelectedId(newNote.id);
-    setHoverPos(null);
-  }, [toolActive, onChange]);
+    startNoteAt(
+      ((e.clientX - rect.left) / rect.width)  * 100,
+      ((e.clientY - rect.top)  / rect.height) * 100,
+    );
+  }, [toolActive, startNoteAt]);
 
   const handlePointerMove = useCallback((e: PointerEvent) => {
     if (dragRef.current) {
@@ -427,7 +438,7 @@ export default function TextNotesLayer({
       const rect = el.getBoundingClientRect();
       const dx = (rawDx / rect.width)  * 100;
       const dy = (rawDy / rect.height) * 100;
-      onChange(notesRef.current.map(n =>
+      onChange(savedNotes(notesRef.current).map(n =>
         n.id !== d.noteId ? n : {
           ...n,
           x: Math.max(0, Math.min(100 - d.noteW, d.origX + dx)),
@@ -441,7 +452,7 @@ export default function TextNotesLayer({
       const rect = el.getBoundingClientRect();
       const dx = ((e.clientX - r.startX) / rect.width)  * 100;
       const dy = ((e.clientY - r.startY) / rect.height) * 100;
-      onChange(notesRef.current.map(n =>
+      onChange(savedNotes(notesRef.current).map(n =>
         n.id !== r.noteId ? n : {
           ...n,
           width:  Math.max(10, Math.min(70, r.origW + dx)),
@@ -490,7 +501,7 @@ export default function TextNotesLayer({
       ref={wrapperRef}
       style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 10 }}
     >
-      {notes.map(note => (
+      {notesOnScreen(notes, activeDraft).map(note => (
         <NoteItem
           key={note.id}
           note={note}
@@ -500,17 +511,21 @@ export default function TextNotesLayer({
           onStartEdit={() => { setEditingId(note.id); setSelectedId(note.id); }}
           onStopEdit={() => setEditingId(null)}
           onConfirm={() => {
-            const current = notesRef.current.find(n => n.id === note.id);
-            if (!current?.content.trim()) {
-              onChange(notesRef.current.filter(n => n.id !== note.id));
-            }
+            // A note left without text was never saved; closing the editor drops it.
+            setDraft(null);
             setEditingId(null);
             setSelectedId(null);
             onExitTextTool?.();
           }}
-          onChange={(updated) => onChange(notesRef.current.map(n => n.id === note.id ? updated : n))}
+          onChange={(updated) => {
+            const change = changeTextNote(notesRef.current, activeDraft, updated, editingId === note.id);
+            if (change.draft !== activeDraft) setDraft(change.draft);
+            if (change.notes) onChange(change.notes);
+          }}
           onDelete={() => {
-            onChange(notesRef.current.filter(n => n.id !== note.id));
+            const saved = savedNotes(notesRef.current);
+            if (saved.some(n => n.id === note.id)) onChange(saved.filter(n => n.id !== note.id));
+            setDraft(null);
             setSelectedId(null);
             setEditingId(null);
           }}
@@ -579,4 +594,6 @@ export default function TextNotesLayer({
       )}
     </div>
   );
-}
+});
+
+export default TextNotesLayer;
