@@ -1,7 +1,8 @@
 'use client';
 import { enqueueRoomMembership } from '@/lib/roomMembershipQueue';
 import { createRoomSnapshotGate } from '@/lib/roomSnapshot';
-import { mergeRoomStroke } from '@/lib/roomStrokes';
+import { checkedRoomStroke, mergeRoomStroke } from '@/lib/roomStrokes';
+import { createRoomStrokeQueue } from '@/lib/roomStrokeQueue';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -14,7 +15,7 @@ import { useVoiceChat } from '@/hooks/useVoiceChat';
 import { createClient } from '@/lib/supabase/client';
 import {
   fetchRoom, joinRoom, leaveRoom, closeRoom,
-  fetchAllRoomStrokes, insertRoomStroke,
+  fetchAllRoomStrokes, sendRoomStroke,
   fetchRoomVoiceNotes, fetchSingleRoomVoiceNote,
   saveRoomBlankPage, fetchRoomBlankPages,
   getProfile, getFriends, inviteToRoom,
@@ -538,7 +539,10 @@ export default function RoomClient({ roomId }: { roomId: string }) {
   // Idempotent local append: skips strokes whose id is already known, and
   // returns true if anything changed (so caller can decide whether to bump
   // maxLocalSeqRef etc.).
-  const appendStrokeLocal = useCallback((pageKey: string, stroke: RoomStrokePayload) => {
+  const appendStrokeLocal = useCallback((pageKey: string, incoming: RoomStrokePayload) => {
+    // Every member's canvas replays every stroke: one that cannot be drawn never enters the list.
+    const stroke = checkedRoomStroke(incoming);
+    if (!stroke) return false;
     if (knownStrokeIdsRef.current.has(stroke.id) && stroke.seq === undefined) return false;
     knownStrokeIdsRef.current.add(stroke.id);
     setRoomStrokes((prev) => {
@@ -1033,32 +1037,32 @@ export default function RoomClient({ roomId }: { roomId: string }) {
   // the DB insert so peers see the stroke immediately; the DB write is the
   // durability + reconciliation channel. Both routes carry the same stroke
   // id so the receiver dedupes them.
-  const handleStrokeComplete = useCallback(async (pageKey: string, stroke: RoomStrokePayload) => {
-    // Sentinel A — absolute first line, primitive args only. If this line
-    // does not appear in the console for a user whose strokes don't persist,
-    // handleStrokeComplete itself is never invoked (the bug is in wiring).
-    // If A appears but C/D don't, something between broadcast and insert is
-    // failing silently.
-    console.log('STROKE_DIAG_A handleStrokeComplete CALLED', pageKey, stroke?.id);
-    // Verbose tracing: log the React-state userId + the roomId being closed
-    // over by this callback. If userId is empty on one user but not the other,
-    // it means joinRoom or the auth load races behind the first draw.
-    console.log('[Room] handleStrokeComplete ENTRY', {
-      pageKey, strokeId: stroke.id, tool: stroke.tool, points: stroke.points?.length,
-      reactUserId: userId, roomId, hasJoined: hasJoinedRef.current,
+  // A stroke that is not saved yet waits in a queue and is sent again until
+  // it is: before, a failed save left the stroke on the drawer's screen only,
+  // with no retry and no notice.
+  const [unsentStrokes, setUnsentStrokes] = useState({ waiting: 0, stalled: 0, refused: 0 });
+  const strokeQueueRef = useRef<ReturnType<typeof createRoomStrokeQueue> | null>(null);
+  useEffect(() => {
+    if (!roomId) return;
+    const queue = createRoomStrokeQueue({
+      send: (pageKey, stroke) => sendRoomStroke(roomId, pageKey, stroke),
+      onSaved: (pageKey, stroke, seq) => {
+        const confirmed = { ...stroke, seq };
+        appendStrokeLocal(pageKey, confirmed);
+        void broadcastStroke(pageKey, confirmed);
+      },
+      onChange: setUnsentStrokes,
     });
+    strokeQueueRef.current = queue;
+    const retry = () => queue.retryNow();
+    window.addEventListener('online', retry);
+    return () => { window.removeEventListener('online', retry); queue.stop(); strokeQueueRef.current = null; };
+  }, [roomId, appendStrokeLocal, broadcastStroke]);
+
+  const handleStrokeComplete = useCallback((pageKey: string, stroke: RoomStrokePayload) => {
     appendStrokeLocal(pageKey, stroke);
-    console.log('STROKE_DIAG_B after appendStrokeLocal', stroke?.id);
-    console.log('STROKE_DIAG_C about to insertRoomStroke', stroke?.id);
-    const result = await insertRoomStroke(roomId, pageKey, stroke);
-    console.log('STROKE_DIAG_D after insertRoomStroke await', stroke?.id, !!result, result?.seq ?? null);
-    if (result) {
-      const confirmed = { ...stroke, seq: result.seq };
-      appendStrokeLocal(pageKey, confirmed);
-      await broadcastStroke(pageKey, confirmed);
-    }
-    console.log('[Room] handleStrokeComplete RESULT', { strokeId: stroke.id, persisted: !!result, seq: result?.seq ?? null });
-  }, [appendStrokeLocal, broadcastStroke, roomId, userId]);
+    strokeQueueRef.current?.add(pageKey, stroke);
+  }, [appendStrokeLocal]);
 
   const handlePdfFileChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1839,6 +1843,35 @@ export default function RoomClient({ roomId }: { roomId: string }) {
           <ChevronRight size={15} />
         </button>
       </div>
+
+      {/* ── Strokes that are not saved yet ── */}
+      {(unsentStrokes.stalled > 0 || unsentStrokes.refused > 0) && (
+        <div role="status" style={{
+          position: 'fixed', bottom: 112, left: '50%', transform: 'translateX(-50%)',
+          background: 'rgba(245,158,11,0.16)', border: '1px solid rgba(245,158,11,0.45)',
+          color: 'var(--text-1)', fontSize: 12, fontWeight: 500, padding: '8px 12px 8px 16px',
+          borderRadius: 4, zIndex: 9999, maxWidth: 'calc(100vw - 32px)',
+          display: 'flex', alignItems: 'center', gap: 12,
+          backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)',
+        }}>
+          <span>
+            {unsentStrokes.stalled > 0
+              ? `${unsentStrokes.stalled} ${unsentStrokes.stalled === 1 ? 'stroke is' : 'strokes are'} not shared yet. Trying again…`
+              : `${unsentStrokes.refused} ${unsentStrokes.refused === 1 ? 'stroke was' : 'strokes were'} not shared: the room no longer accepts drawing.`}
+          </span>
+          {unsentStrokes.stalled > 0 && (
+            <button
+              onClick={() => strokeQueueRef.current?.retryNow()}
+              style={{
+                padding: '4px 10px', borderRadius: 4, fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
+                background: 'transparent', color: 'var(--text-1)', border: '1px solid var(--border-strong)',
+              }}
+            >
+              Try now
+            </button>
+          )}
+        </div>
+      )}
 
       {/* ── Voice error toast ── */}
       {voiceError && (

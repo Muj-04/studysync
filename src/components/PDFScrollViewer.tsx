@@ -550,7 +550,14 @@ const ScrollPageItem = memo(function ScrollPageItem({
     ctx.clearRect(0, 0, dims.w, dims.h);
     appliedStrokeIdsRef.current = new Set();
     for (const stroke of strokes) {
-      applyStrokeToCtx(ctx, stroke, dims.w / (stroke.canvasW || dims.w), dims.h / (stroke.canvasH || dims.h));
+      // One stroke that cannot be drawn is skipped; it must not stop the others
+      // (an error here used to unmount the room for every member).
+      try {
+        applyStrokeToCtx(ctx, stroke, dims.w / (stroke.canvasW || dims.w), dims.h / (stroke.canvasH || dims.h));
+      } catch (error) {
+        ctx.restore();
+        console.warn('[Room] stroke skipped: it could not be drawn', stroke?.id, error);
+      }
       appliedStrokeIdsRef.current.add(stroke.id);
     }
   }, [strokes, strokeMode]);
