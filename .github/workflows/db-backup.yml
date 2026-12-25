@@ -168,12 +168,14 @@ jobs:
           gh release create "db-$STAMP" "backup/studysync-$STAMP.dump.gpg" --repo "$BACKUP_REPO" \
             --title "Database backup $STAMP" --notes "sha256: $SHA256"
           # Prune: keep everything newer than RETENTION_DAYS and always the newest KEEP_AT_LEAST.
+          # Age is taken from published_at. A release's created_at is the date of the commit its
+          # tag points to (the same commit for every backup), so it says nothing about the backup.
           cutoff=$(date -u -d "$RETENTION_DAYS days ago" +%s)
           gh api --paginate "repos/$BACKUP_REPO/releases?per_page=100" \
-            --jq '.[] | select(.tag_name | startswith("db-")) | [.created_at, .tag_name] | @tsv' \
+            --jq '.[] | select(.tag_name | startswith("db-")) | [.published_at, .tag_name] | @tsv' \
             | sort -r | tail -n "+$((KEEP_AT_LEAST + 1))" \
-            | while IFS=$'\t' read -r created tag; do
-                if [ "$(date -u -d "$created" +%s)" -lt "$cutoff" ]; then
+            | while IFS=$'\t' read -r published tag; do
+                if [ "$(date -u -d "$published" +%s)" -lt "$cutoff" ]; then
                   gh release delete "$tag" --repo "$BACKUP_REPO" --yes --cleanup-tag \
                     || echo "::warning::Could not delete old backup $tag."
                 fi

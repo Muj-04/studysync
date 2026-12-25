@@ -45,6 +45,14 @@ test('pruning never deletes the newest backups', () => {
   assert.match(step('Store in the private backup repository'), /sort -r \| tail -n "\+\$\(\(KEEP_AT_LEAST \+ 1\)\)"[\s\S]*-lt "\$cutoff"[\s\S]*gh release delete/);
 });
 
+test('a backup\'s age comes from its publish date, not from the commit its tag points to', () => {
+  // Every backup release is tagged on the same commit of the backup repository,
+  // so created_at is identical for all of them and would age them all at once.
+  const store = step('Store in the private backup repository');
+  assert.match(store, /\[\.published_at, \.tag_name\]/);
+  assert.doesNotMatch(store, /\.created_at/);
+});
+
 test('the rehearsal script refuses anything but an empty local database and keeps rows out of a public log', () => {
   assert.doesNotMatch(script, /\r/, 'LF line endings (see .gitattributes)');
   assert.match(script, /^set -euo pipefail$/m);
