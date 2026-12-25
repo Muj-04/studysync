@@ -40,6 +40,13 @@ const COLLABORATE_ITEMS = [
 
 const COLLAPSED_STORAGE_KEY = 'studysync_main_sidebar_collapsed';
 
+/**
+ * On phones the top bar and the drawer sit on top of the page. In dark mode
+ * --bg-sidebar is 4% white (meant to sit beside the page), so the page showed
+ * through. Paint the same tint over the solid app background instead.
+ */
+const MOBILE_SURFACE = 'linear-gradient(var(--bg-sidebar), var(--bg-sidebar)), var(--bg-app)';
+
 export default function LeftRail() {
   const pathname = usePathname() ?? '';
   const { t } = useLanguage();
@@ -95,7 +102,7 @@ export default function LeftRail() {
       <div className="mobile-topbar" style={{
         position: 'fixed', top: 0, insetInlineStart: 0, insetInlineEnd: 0, height: 48, zIndex: 60,
         display: 'flex', alignItems: 'center', gap: 10, padding: '0 12px',
-        background: 'var(--bg-sidebar)', borderBottom: '1px solid var(--border-subtle)',
+        background: MOBILE_SURFACE, borderBottom: '1px solid var(--border-subtle)',
       }}>
         <button type="button" aria-label={t('rail_open_menu')} aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}
           style={{ width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'transparent', color: 'var(--text-1)', cursor: 'pointer' }}>
@@ -117,7 +124,7 @@ export default function LeftRail() {
       style={{
         width: collapsed ? 64 : isMobile ? 260 : 220,
         flexShrink: 0,
-        background: 'var(--bg-sidebar)',
+        background: isMobile ? MOBILE_SURFACE : 'var(--bg-sidebar)',
         borderRight: '1px solid var(--border-subtle)',
         display: isMobile && !drawerOpen ? 'none' : 'flex',
         flexDirection: 'column',
