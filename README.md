@@ -313,7 +313,7 @@ The screen talks to `/api/moderation/reports`, which checks that table on every 
 
 ### Legal pages
 
-`/privacy` and `/terms` are drafts written from what the code does. They show a draft notice until `reviewed` is set to `true` in `src/lib/legal.ts`, which also lists the decisions that are still missing from the text (legal name, minimum age, refunds, governing law, retention periods, data location). Have both pages reviewed by a lawyer before removing the notice. When a new outside service starts to receive user data, add it to the privacy policy.
+`/privacy` and `/terms` are drafts written from what the code does. They show a draft notice until `reviewed` is set to `true` in `src/lib/legal.ts`, which also lists what the owner has decided (run by the owner as a person for now, minimum age 13, refunds for a yearly plan within 7 days) and what is still missing from the text (the legal name and address, governing law, how long the copy of reported content is kept). A refund is given by hand in the Stripe dashboard. Have both pages reviewed by a lawyer before removing the notice. When a new outside service starts to receive user data, add it to the privacy policy.
 
 ### Production checklist
 

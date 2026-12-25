@@ -15,9 +15,15 @@ export default function TermsPage() {
         These are the rules for using StudySync (&quot;the service&quot;). By creating an account or using the service
         you agree to them. The <Link href="/privacy">Privacy Policy</Link> says how we handle your data.
       </p>
+      <p>
+        StudySync is run by one person, its founder, and not yet by a company. In these terms &quot;we&quot; means
+        that person. When a company takes over, this page will say so.
+      </p>
 
       <h2>1. Your account</h2>
       <ul>
+        <li>You must be at least 13 years old to use the service.</li>
+        <li>If you are under 18, you need the permission of a parent or guardian.</li>
         <li>Give a real email address and keep your password to yourself.</li>
         <li>You are responsible for what is done with your account.</li>
         <li>Tell us if you think someone else is using your account.</li>
@@ -63,6 +69,11 @@ export default function TermsPage() {
           You can cancel at any time. If you cannot find how, write to{' '}
           <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
         </li>
+        <li>
+          Refunds for a yearly plan: if you ask within 7 days of paying, we return the whole payment. Write to
+          the same address from the email of your account.
+        </li>
+        <li>Monthly plans are not refunded.</li>
         <li>If you think a charge is wrong, write to the same address. Rights that the law gives you are not affected.</li>
       </ul>
 
