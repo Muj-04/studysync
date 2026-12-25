@@ -89,7 +89,7 @@ test('hooks release only after the server write resolves', () => {
   const drawings = fs.readFileSync('src/hooks/usePDFDrawings.ts', 'utf8');
   assert.match(drawings, /dbSaveDrawing\([\s\S]*?\)\.then\(\(\) => \{\s*acknowledge\(\);\s*releaseDocumentSnapshot/);
   const notes = fs.readFileSync('src/hooks/useTextNotes.ts', 'utf8');
-  assert.match(notes, /\.then\(\(\) => \{[\s\S]*?releaseDocumentSnapshot\(userId[\s\S]*?\.catch/);
+  assert.match(notes, /\.then\(\(\) => \{[\s\S]*?releaseDocumentSnapshot\((?:userId|owner)[\s\S]*?\.catch/);
   const images = fs.readFileSync('src/hooks/usePDFPageImages.ts', 'utf8');
   assert.match(images, /await dbSavePageImages\([^)]*\);\s*(\/\/[^\n]*\n\s*)?releaseDocumentSnapshot/);
   const blank = fs.readFileSync('src/hooks/useBlankPages.ts', 'utf8');

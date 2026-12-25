@@ -16,7 +16,7 @@ function hydrationEffect(overrides = {}) {
   }
   visit(source);
   assert.ok(effect, 'workspace document hydration effect exists');
-  const writes = [];
+  const writes = []; const timers = [];
   const deps = {
     beginDocumentHydration: () => ({ accept() {}, cancel() {}, complete() {} }),
     commitHydration: () => {},
@@ -28,10 +28,14 @@ function hydrationEffect(overrides = {}) {
     seedTextNotes: (...args) => writes.push(['notes', ...args]), seedVoiceNotes: (...args) => writes.push(['voice', ...args]),
     seedPageImages: (...args) => writes.push(['images', ...args]), loadLocalPageImages: (...args) => writes.push(['local-images', ...args]),
     pageTextNotes: {}, dbSaveTextNotes: async (...args) => writes.push(['save-notes', ...args]),
+    // A failed read is tried again: on reconnect, and after a pause.
+    readRetry: { current: { documentId: '', failures: 0 } }, setCloudResync: (...args) => writes.push(['read-again', ...args]),
+    window: { addEventListener: (...args) => timers.push(['listen', ...args]), removeEventListener: (...args) => timers.push(['unlisten', ...args]) },
+    setTimeout: (callback, delay) => { timers.push(['timer', delay, callback]); return timers.length; }, clearTimeout: (id) => timers.push(['clear', id]),
     console: { log() {}, error() {} }, ...overrides,
   };
   const output = ts.transpileModule(`const effect = ${effect.getText(source)};`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-  return { run: new Function(...Object.keys(deps), `${output}; return effect;`)(...Object.values(deps)), writes };
+  return { run: new Function(...Object.keys(deps), `${output}; return effect;`)(...Object.values(deps)), writes, timers, readRetry: deps.readRetry };
 }
 
 test('navigation before registration returns prevents a stale document remap', async () => {
@@ -122,4 +126,37 @@ test('successful remote absence does not promote cached text pages into new clou
     'an absent remote page may have been deleted; hydration must not resurrect its cache');
   assert.equal(cached['doc:1'][0].content, 'older cached copy', 'retain ambiguous local work for recovery');
   assert.equal(cached['other:1'][0].id, 'other');
+});
+
+test('a failed read is tried again on reconnect and after a growing pause; leaving cancels both', async () => {
+  const pause = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
+  const offline = hydrationEffect({ fetchDrawings: async () => { throw Error('Failed to fetch'); } });
+  let cleanup = offline.run();
+  await pause();
+  assert.deepEqual(offline.timers.map(entry => entry.slice(0, 2)), [['listen', 'online'], ['timer', 30000]]);
+  assert.deepEqual(offline.writes.filter(([kind]) => kind === 'read-again'), [], 'nothing is read again before either fires');
+  offline.timers[1][2](); // the pause is over
+  assert.equal(offline.writes.filter(([kind]) => kind === 'read-again').length, 1);
+  cleanup();
+  assert.deepEqual(offline.timers.slice(2).map(entry => entry.slice(0, 2)), [['clear', 2], ['unlisten', 'online']]);
+  offline.timers[1][2](); // a timer that fires after leaving does nothing
+  assert.equal(offline.writes.filter(([kind]) => kind === 'read-again').length, 1);
+  // The second failure in a row for the same document waits twice as long.
+  offline.timers.length = 0; cleanup = offline.run();
+  await pause();
+  assert.deepEqual(offline.timers[1].slice(0, 2), ['timer', 60000]);
+  cleanup();
+
+  // A deleted document is not asked for again.
+  const deleted = hydrationEffect({ upsertDocument: async () => { throw Object.assign(Error('This document was deleted.'), { code: 'DOCUMENT_CONFLICT' }); } });
+  deleted.run();
+  await pause();
+  assert.deepEqual(deleted.timers, []);
+
+  // A read that works resets the count.
+  const fine = hydrationEffect({ reconcileDocumentRecovery: () => {} });
+  fine.readRetry.current = { documentId: 'doc', failures: 3 };
+  fine.run();
+  await pause();
+  assert.equal(fine.readRetry.current.failures, 0); assert.deepEqual(fine.timers, []);
 });

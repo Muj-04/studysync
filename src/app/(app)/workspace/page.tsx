@@ -274,12 +274,12 @@ export default function WorkspacePage() {
   const {
     insertBlankPage, removeBlankPage,
     updateCanvasData, updateImages, updateBgTheme, getBlankPagesForDocument,
-    seedBlankPages, removePagesForDocument,
+    seedBlankPages, removePagesForDocument, reconcileBlankPages,
   } = useBlankPages(userId);
-  const { getDrawing, saveDrawing, seedDrawings, clearAllDrawings } = usePDFDrawings(userId);
-  const { getPageImages, setPageImages, seedPageImages, loadLocalPageImages, deletePageImage, removePageImagesForDocument, allPageImages } = usePDFPageImages(userId);
+  const { getDrawing, saveDrawing, seedDrawings, clearAllDrawings, reconcileDrawings } = usePDFDrawings(userId);
+  const { getPageImages, setPageImages, seedPageImages, loadLocalPageImages, deletePageImage, removePageImagesForDocument, reconcilePageImages, allPageImages } = usePDFPageImages(userId);
   useStudySession(activeDocumentId, userId);
-  const [pageTextNotes, setPageTextNotes, seedTextNotes] = useTextNotes(userId);
+  const [pageTextNotes, setPageTextNotes, seedTextNotes, reconcileTextNotes] = useTextNotes(userId);
 
   // ── Pending reopen file (from Library page "Open" button) ─────────────────
   useEffect(() => {
@@ -387,6 +387,7 @@ export default function WorkspacePage() {
   // document from the cloud again. That drops safety copies the server now
   // holds, so the "not saved" banner clears without a reload.
   const [cloudResync, setCloudResync] = useState(0);
+  const readRetry = useRef({ documentId: '', failures: 0 });
   useEffect(() => {
     if (!userId) return;
     const onRetried = (event: Event) => {
@@ -498,11 +499,35 @@ export default function WorkspacePage() {
       for (const [page, notes] of Object.entries(remoteTextNotes)) confirmedRemote[`text_notes:${page}`] = notes;
       for (const [page, images] of Object.entries(remotePageImages)) confirmedRemote[`page_images:${page}`] = images;
       reconcileDocumentRecovery(userId, canonicalId, confirmedRemote, ['source']);
-      commitHydration(hydration);
+      // Once this read is certified, pages edited before their cloud version
+      // was known (an unconfirmed save from an earlier visit, or an edit made
+      // while this read was on its way) are compared with it. Without this
+      // they were queued as "blocked" and never left this device.
+      commitHydration(hydration, () => {
+        reconcileDrawings(canonicalId, prefixedDrawings);
+        reconcileBlankPages(canonicalId, remoteBlankPages);
+        reconcileTextNotes(canonicalId, prefixedNotes);
+        reconcilePageImages(canonicalId, remotePageImages);
+      });
     };
 
-    syncDoc().catch(error => { hydration.cancel(); console.error(error); });
-    return () => { cancelled = true; hydration.cancel(); };
+    // A read that failed (offline, a request that did not answer) is tried
+    // again: when the connection returns, and after a pause that grows with
+    // each failure. Edits made meanwhile wait for a completed read; without
+    // another attempt they waited until the document was opened again.
+    const retry = readRetry.current.documentId === activeDocumentId ? readRetry.current : (readRetry.current = { documentId: activeDocumentId, failures: 0 });
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const readAgain = () => { if (!cancelled) setCloudResync(n => n + 1); };
+    syncDoc().then(() => { if (!cancelled) retry.failures = 0; }).catch(error => {
+      hydration.cancel();
+      console.error(error);
+      // The document was deleted or is not in the account: asking again changes nothing.
+      if (cancelled || (error as { code?: string } | null)?.code === 'DOCUMENT_CONFLICT') return;
+      retry.failures += 1;
+      window.addEventListener('online', readAgain, { once: true });
+      retryTimer = setTimeout(readAgain, Math.min(30_000 * 2 ** (retry.failures - 1), 300_000));
+    });
+    return () => { cancelled = true; hydration.cancel(); clearTimeout(retryTimer); window.removeEventListener('online', readAgain); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeDocumentId, userId, cloudResync]);
 

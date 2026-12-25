@@ -4,7 +4,7 @@ import { useRecordingLifetime } from './useRecordingLifetime';
 import { useState, useCallback, useRef, useEffect, useSyncExternalStore } from 'react';
 import type { VoiceNote } from '@/types';
 import { storageGet, storageSet, KEYS } from '@/lib/storage';
-import { createClient } from '@/lib/supabase/client';
+import { getSignedInUser } from '@/lib/supabase/signedInUser';
 import { fetchVoiceNotes, saveVoiceNote, deleteVoiceNote, updateVoiceNoteTitle, getStorageBytesUsed, getProfile, deleteAllVoiceNotesForDocument } from '@/lib/supabase/db';
 import { effectivePlanLimits, type Plan } from '@/lib/planLimits';
 import { isDocumentNotRegisteredError } from '@/lib/documentLimit';
@@ -146,7 +146,11 @@ export function useVoiceNotes(opts?: { onStorageLimitReached?: () => void }) {
   // Merge Supabase notes into the already-restored local store.
   useEffect(() => {
     let cancelled = false;
-    createClient().auth.getUser().then(({ data: { user } }) => {
+    // Falls back to the session stored on this device when the auth server
+    // cannot be reached. With a plain getUser() an offline start left the
+    // owner unknown for the whole visit, so recordings made then were never
+    // queued for upload (they are retried when the connection returns).
+    getSignedInUser().then(({ data: { user } }) => {
       if (cancelled) return;
       if (!user) { console.warn('[VoiceNotes] getUser returned no user — Supabase fetch skipped'); return; }
       userIdRef.current = user.id;

@@ -6,6 +6,8 @@ import { hasMemoryOnlyDocumentWrites, listDocumentWrites, subscribeDocumentOutbo
 import { discardDocumentRecovery, hasMemoryOnlyRecovery, listLocalDocumentRecovery, recoveryDocumentIds, subscribeDocumentRecovery, type LocalDocumentRecovery } from '@/lib/documentRecovery';
 import { createDocumentRecoveryCopy } from '@/lib/documentRecoveryCopy';
 import { getStoredPdf } from '@/lib/pdfStore';
+import { discardLocalDocumentEdits } from '@/lib/documentLocalData';
+import { isRecordingInProgress } from '@/hooks/useRecordingLifetime';
 import { discardRecoveryAudio, readRecoveryAudio } from '@/lib/recoveryAudio';
 import { assertDocumentOwner } from '@/lib/supabase/documentProtocol';
 import { retryPendingDocumentWrites } from '@/lib/supabase/documentCollections';
@@ -100,9 +102,25 @@ export function DocumentRecoveryPanel({ ownerId, voiceNotes, openCopy }: { owner
   const total = items.reduce((sum, item) => sum + changeCount(item), 0);
   const discard = (id: string, name: string) => void action(async () => {
     await assertDocumentOwner(owner);
+    const queued = listDocumentWrites(owner).filter(entry => entry.documentId === id)
+      .map(entry => ({ collection: entry.collection, pageKey: entry.pageKey }));
     discardDocumentRecovery(owner, id);
     await discardRecoveryAudio(owner, id).catch(() => undefined);
     setConfirmDiscard(null);
+    // The discarded edits are still on screen and still marked as unsynced in
+    // this browser. Drop them and load the page again, so the document shows
+    // what the cloud holds and its pages can be saved again. A reload would
+    // lose work that exists only in this tab's memory (other unsaved changes
+    // when storage is full, a recording in progress): then the page is left
+    // as it is and the user is told.
+    if (hasMemoryOnlyDocumentWrites(owner) || hasMemoryOnlyRecovery(owner)) {
+      return `Discarded unsaved changes for "${name}". Reload the page once your other changes are saved.`;
+    }
+    discardLocalDocumentEdits(id, queued);
+    if (isRecordingInProgress()) {
+      return `Discarded unsaved changes for "${name}". Reload the page after you stop the recording.`;
+    }
+    window.location.reload();
     return `Discarded unsaved changes for "${name}".`;
   });
   const saveCopy = (id: string, name: string) => void action(async () => {

@@ -100,6 +100,91 @@ export function adoptMergedDocumentRevision(owner: string, doc: string, collecti
   observedRevisions.set(scopeKey(scope), revision);
   return true;
 }
+/**
+ * How an editor's local content for one scope relates to what a committed
+ * cloud read returned for it:
+ * - 'same':    identical.
+ * - 'derived': the local edits were made on top of exactly what the read
+ *              returned (the content before the edits equals it, or the local
+ *              content holds everything the cloud holds plus more).
+ * - 'absent':  neither, and the read returned nothing for this scope. With a
+ *              revision of 0 the cloud never held it (the content was never
+ *              uploaded); with a higher one it was removed on another device.
+ * - 'differs': neither, and the cloud holds other content.
+ */
+export type EditedScopeRelation = 'same' | 'derived' | 'absent' | 'differs';
+/**
+ * - 'clean':    nothing to resolve (the scope has a revision and no blocked write).
+ * - 'waiting':  not decidable yet (no committed read, or a queued write will be sent first).
+ * - 'settled':  the cloud holds the local content; the editor can drop its "unsynced" marker.
+ * - 'resend':   the scope now has its revision; the editor must save its current content again.
+ * - 'conflict': the cloud holds something else; the edits are kept for the recovery panel.
+ */
+export type EditedScopeOutcome = 'clean' | 'waiting' | 'settled' | 'resend' | 'conflict';
+const DIVERGED = 'These changes could not be matched with the version saved in your account (it may have changed on another device). Save a copy of this version or discard it.';
+// Scopes whose local edits were compared with a committed read and could not
+// be shown to build on it. Their later saves need the recovery panel too.
+const divergedScopes = new Set<string>();
+/**
+ * An edit made without a known cloud revision is queued as "blocked": sending
+ * it could replace cloud rows this tab never saw. That happens to every edit
+ * carried over from an earlier page load (its save was not confirmed before
+ * the tab closed) and to every edit made while the document was still loading.
+ * Nothing else ever gave such a scope a revision, so the page stayed unsynced
+ * for good.
+ *
+ * The editor calls this right after a committed read, once per such scope,
+ * with what it found by comparing contents. When the comparison proves the
+ * edits build on what the read returned (or the cloud scope was never
+ * written, revision 0), the scope takes the read's revision and the server's
+ * compare-and-swap protects the rest. Otherwise the edits become a conflict
+ * the user can act on, instead of a blocked write no retry can send.
+ */
+export function resolveEditedDocumentScope(owner: string, doc: string, collection: string, page: string, relation: EditedScopeRelation): EditedScopeOutcome {
+  const snapshot = collectionSnapshots.get(JSON.stringify([owner, doc, collection]));
+  if (!snapshot) return 'waiting';
+  const edited = editKey(owner, doc, collection, page);
+  const scope: DocumentScope = { ownerId: owner, documentId: doc, collection, pageKey: page, generation: snapshot.generation };
+  const queued = listDocumentWrites(owner).filter(entry => entry.documentId === doc && entry.collection === collection && entry.pageKey === page);
+  // A queued write carries the revision it was made on. It is sent first; the
+  // read that follows decides.
+  if (queued.some(entry => entry.status === 'pending')) return 'waiting';
+  const conflicted = queued.some(entry => entry.status === 'conflict');
+  const drop = () => { for (const entry of queued) { storageRemove(`${entryKey(entry)}:attempt`); storageRemove(entryKey(entry)); } if (queued.length) notify(); };
+  const keepForRecovery = (): EditedScopeOutcome => {
+    divergedScopes.add(edited);
+    for (const entry of queued) persist(entryKey(entry), { ...entry, status: 'conflict', error: DIVERGED });
+    return 'conflict';
+  };
+  // Cached locally, absent from the cloud, yet written there before: it was
+  // removed on another device. The read did not admit it.
+  if (withheldScopes.has(edited)) return relation === 'same' ? 'waiting' : keepForRecovery();
+  const revision = Number(snapshot.revisions[page] ?? 0);
+  if (!Number.isSafeInteger(revision) || revision < 0) return 'waiting';
+  // A save from this browser was confirmed at a later revision than this read
+  // saw (the read was taken first, the confirmation arrived first). The read
+  // is out of date: comparing with it would send a save the server must
+  // refuse. The read that follows a confirmed save decides.
+  const confirmed = Number(storageGet<number>(baselineKey(scope)) ?? 0);
+  if (Number.isSafeInteger(confirmed) && confirmed > revision) return 'waiting';
+  // The scope already has the revision its edits were made on and nothing is
+  // stuck: saves are going out normally.
+  if (observedRevisions.has(scopeKey(scope)) && queued.length === 0) return 'clean';
+  const adopt = () => { persist(baselineKey(scope), revision); observedRevisions.set(scopeKey(scope), revision); divergedScopes.delete(edited); };
+  if (relation === 'same') {
+    // The cloud holds exactly the local content. Whatever is queued for the
+    // scope, refused saves included, is an older version of it: nothing is
+    // unsynced any more, and later reads may refresh the scope.
+    adopt(); drop();
+    editedScopes.delete(edited);
+    return 'settled';
+  }
+  if (conflicted) return 'conflict';
+  // 'differs' is never sent, whatever the revision: rows that predate revision
+  // tracking have none, and would be replaced by content that never saw them.
+  if (relation === 'derived' || (relation === 'absent' && revision === 0)) { adopt(); drop(); return 'resend'; }
+  return keepForRecovery();
+}
 export function listDocumentWrites(ownerId: string): DocumentWrite[] {
   return storageKeys(`${key(ownerId)}write:`).filter(key => !key.endsWith(':attempt')).map(key => {
     const entry = storageGet<DocumentWrite>(key);
@@ -243,6 +328,12 @@ export function retryDocumentWrites(ownerId: string, execute: (entry: DocumentWr
       const scope = scopeKey(entry);
       if (seen.has(scope)) continue;
       seen.add(scope);
+      // Edits on a scope that a committed read showed to differ from the cloud
+      // can never be sent on their own: hand them to the recovery panel.
+      if (entry.status === 'blocked' && divergedScopes.has(editKey(ownerId, entry.documentId, entry.collection, entry.pageKey))) {
+        entry = { ...entry, status: 'conflict', error: DIVERGED };
+        persist(entryKey(entry), entry);
+      }
       // A write blocked only for lack of a baseline is resolved once this tab has
       // read the scope's revision from the server. It may go on its own only when
       // the server scope is empty (revision 0): there is nothing to overwrite.

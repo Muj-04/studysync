@@ -1,11 +1,19 @@
 'use client';
 import { storageSetWithRelief, writeCache } from '@/lib/storagePressure';
-import { retainDocumentSnapshot, releaseDocumentSnapshot } from '@/lib/documentRecovery';
-import { markDocumentCollectionEdited } from '@/lib/documentOutbox';
+import { retainDocumentSnapshot, releaseDocumentSnapshot, stableJson } from '@/lib/documentRecovery';
+import { markDocumentCollectionEdited, resolveEditedDocumentScope } from '@/lib/documentOutbox';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import type { BlankPage, CanvasImage } from '@/types';
 import { storageGet, storageSet, KEYS } from '@/lib/storage';
 import { saveBlankPages as dbSaveBlankPages } from '@/lib/supabase/db';
+
+/** One document's blank pages as comparable text: the fields that are saved, in a fixed order. */
+function comparable(pages: BlankPage[]): string {
+  return stableJson(pages.map(page => ({
+    id: page.id, insertAfterPage: page.insertAfterPage, canvasData: page.canvasData ?? null,
+    images: page.images ?? [], bgTheme: page.bgTheme ?? 'white', createdAt: page.createdAt,
+  })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
+}
 
 export function useBlankPages(expectedOwner?: string | null) {
   const [blankPages, setBlankPages] = useState<BlankPage[]>([]);
@@ -15,12 +23,27 @@ export function useBlankPages(expectedOwner?: string | null) {
   const versions = useRef(new Map<string, number>());
   const mounted = useRef(true);
   const pendingKey = `${KEYS.BLANK_PAGES}_pending`;
-
+  // What each document's blank pages were before this tab's unsaved edits to
+  // them: the cached copy at page load, then whatever the cloud last sent or
+  // confirmed. A document not listed had none.
+  const base = useRef(new Map<string, string>());
+  // Cloud copies taken over by seedBlankPages, until the render that shows
+  // them. Only then do they count as what later edits build on: an edit that
+  // arrives before that render was made on the older copy.
+  const adopted = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const [id, text] of adopted.current) {
+      if (!pendingDocuments.current.has(id) && !editedDocuments.current.has(id)) base.current.set(id, text);
+    }
+    adopted.current.clear();
+  }, [blankPages]);
 
   useEffect(() => {
     mounted.current = true;
     pendingDocuments.current = new Set(storageGet<string[]>(pendingKey) ?? []);
     const stored = storageGet<BlankPage[]>(KEYS.BLANK_PAGES);
+    base.current = new Map([...new Set((stored ?? []).map(page => page.documentId))]
+      .map(id => [id, comparable((stored ?? []).filter(page => page.documentId === id))]));
     if (stored?.length) {
       blankPagesRef.current = stored;
     // Browser storage is restored after hydration to keep server/client markup consistent.
@@ -33,7 +56,7 @@ export function useBlankPages(expectedOwner?: string | null) {
   const previousOwner = useRef(expectedOwner);
   useEffect(() => {
     if (previousOwner.current && previousOwner.current !== expectedOwner) {
-      blankPagesRef.current = []; pendingDocuments.current.clear(); editedDocuments.current.clear(); versions.current.clear();
+      blankPagesRef.current = []; pendingDocuments.current.clear(); editedDocuments.current.clear(); versions.current.clear(); base.current.clear(); adopted.current.clear();
       // An account transition clears the visible cache; owner recovery remains separate.
       setBlankPages([]);
     }
@@ -64,6 +87,7 @@ export function useBlankPages(expectedOwner?: string | null) {
       void dbSaveBlankPages(docId, docPages, expectedOwner ?? undefined)
         .then(() => {
           releaseDocumentSnapshot(expectedOwner, docId, 'blank_pages', docPages);
+          base.current.set(docId, comparable(docPages));
           if (!mounted.current || previousOwner.current !== expectedOwner || versions.current.get(docId) !== version || storageGet(pendingKey) === null) return;
           pendingDocuments.current.delete(docId);
           storageSet(pendingKey, [...pendingDocuments.current]);
@@ -112,13 +136,43 @@ export function useBlankPages(expectedOwner?: string | null) {
       if (pendingDocuments.current.has(id) || editedDocuments.current.has(id)) documents.delete(id);
     }
     if (documents.size === 0) return;
+    // Clean documents take the cloud copy (see `adopted` for when it counts as the base).
+    for (const id of documents) adopted.current.set(id, comparable(pages.filter(page => page.documentId === id)));
     commit([
       ...blankPagesRef.current.filter((page) => !documents.has(page.documentId)),
       ...pages.filter((page) => documents.has(page.documentId)),
     ]);
   }, [commit]);
 
+  /**
+   * Call right after a cloud read of the document was certified, with the
+   * blank pages it returned. Blank pages edited before their cloud version was
+   * known cannot be saved on their own; they are compared with the read and
+   * settled, saved again with a version, or left for the "changes weren't
+   * saved" panel (see resolveEditedDocumentScope).
+   */
+  const reconcileBlankPages = useCallback((documentId: string, remote: BlankPage[]) => {
+    if (!expectedOwner) return;
+    if (!pendingDocuments.current.has(documentId) && !editedDocuments.current.has(documentId)) return;
+    const mine = blankPagesRef.current.filter(page => page.documentId === documentId);
+    const mineText = comparable(mine);
+    const theirsText = comparable(remote.filter(page => page.documentId === documentId));
+    const relation = mineText === theirsText ? 'same' : (base.current.get(documentId) ?? '[]') === theirsText ? 'derived' : theirsText === '[]' ? 'absent' : 'differs';
+    let outcome: ReturnType<typeof resolveEditedDocumentScope>;
+    try { outcome = resolveEditedDocumentScope(expectedOwner, documentId, 'blank_pages', '', relation); }
+    catch (error) { console.warn('Could not check unsynced blank pages', error); return; }
+    if (outcome === 'settled') {
+      pendingDocuments.current.delete(documentId); editedDocuments.current.delete(documentId);
+      base.current.set(documentId, mineText);
+      releaseDocumentSnapshot(expectedOwner, documentId, 'blank_pages', mine);
+      if (storageGet(pendingKey) !== null) storageSet(pendingKey, [...pendingDocuments.current]);
+    } else if (outcome === 'resend') {
+      commit(blankPagesRef.current, documentId);
+    }
+  }, [commit, expectedOwner, pendingKey]);
+
   return {
+    reconcileBlankPages,
     insertBlankPage,
     removeBlankPage,
     removePagesForDocument,

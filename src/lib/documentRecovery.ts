@@ -57,7 +57,7 @@ export function retainDocumentSnapshot(ownerId: string | null, documentId: strin
   for (const listener of listeners) listener();
 }
 /** Key order-independent JSON, so a server row equals the local value it came from. */
-function stableJson(value: unknown): string {
+export function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
   if (value && typeof value === 'object') {
     return `{${Object.keys(value as Record<string, unknown>).sort()

@@ -7,6 +7,14 @@ type RecordingResources = {
   intervalId: ReturnType<typeof setInterval>;
 };
 
+// Every mounted recorder. A recording in progress exists only in memory until
+// it is stopped, so code that is about to reload the page asks first.
+const recorders = new Set<RefObject<RecordingResources | null>>();
+export function isRecordingInProgress(): boolean {
+  for (const recorder of recorders) if (recorder.current) return true;
+  return false;
+}
+
 /** Own microphone acquisition and cleanup for both personal and room recordings. */
 export function useRecordingLifetime(ref: RefObject<RecordingResources | null>, scope = '') {
   const generation = useRef(0);
@@ -14,7 +22,9 @@ export function useRecordingLifetime(ref: RefObject<RecordingResources | null>, 
   const requesting = useRef(false);
   useEffect(() => {
     mounted.current = true;
+    recorders.add(ref);
     return () => {
+      recorders.delete(ref);
       mounted.current = false;
       generation.current += 1;
       requesting.current = false;
