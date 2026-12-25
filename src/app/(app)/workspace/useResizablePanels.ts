@@ -20,7 +20,8 @@ export function useResizablePanels(
   const dragStartWidthRef  = useRef(0);
   const dragSideRef        = useRef<'left' | 'right' | null>(null);
 
-  const startLeftDrag = useCallback((e: React.MouseEvent) => {
+  // Pointer events: a mouse, a finger and a pencil all resize the panels.
+  const startLeftDrag = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
     dragStartXRef.current     = e.clientX;
     dragStartWidthRef.current = sidebarWidth;
@@ -28,7 +29,7 @@ export function useResizablePanels(
     setIsDraggingLeft(true);
   }, [sidebarWidth]);
 
-  const startRightDrag = useCallback((e: React.MouseEvent) => {
+  const startRightDrag = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
     dragStartXRef.current     = e.clientX;
     dragStartWidthRef.current = rightPanelWidth;
@@ -38,7 +39,7 @@ export function useResizablePanels(
 
   useEffect(() => {
     if (!isDraggingLeft && !isDraggingRight) return;
-    const onMove = (e: MouseEvent) => {
+    const onMove = (e: PointerEvent) => {
       const dx = e.clientX - dragStartXRef.current;
       if (dragSideRef.current === 'left') {
         const next = dragStartWidthRef.current + dx;
@@ -65,11 +66,13 @@ export function useResizablePanels(
       setIsDraggingRight(false);
       dragSideRef.current = null;
     };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onUp);
     return () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onUp);
     };
   }, [isDraggingLeft, isDraggingRight, setSidebarOpen, setRightPanelOpen]);
 

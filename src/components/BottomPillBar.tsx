@@ -9,6 +9,7 @@ import {
 import type { Tool, PenType } from '@/lib/drawing';
 import { PRESET_COLORS } from '@/lib/drawing';
 import DragScrubber from './DragScrubber';
+import { toolbarScale } from '@/lib/screenLayout';
 import type { PDFPageImage } from '@/types';
 import { compressImageToDataUrl } from '@/lib/compressImage';
 
@@ -390,6 +391,33 @@ export default function BottomPillBar({
   const [imageMenuOpen, setImageMenuOpen] = useState(false);
   const [customColorPickerActive, setCustomColorPickerActive] = useState(false);
 
+  // The bar is scaled down when the space is narrower than the bar (an iPad in
+  // landscape with both side panels open, a small laptop), so that every
+  // button stays on screen.
+  const pillRef = useRef<HTMLDivElement>(null);
+  const [fitScale, setFitScale] = useState(1);
+  useEffect(() => {
+    const pill = pillRef.current;
+    if (!pill || typeof ResizeObserver === 'undefined') return;
+    let watched: Element | null = null;
+    const observer = new ResizeObserver(() => measure());
+    // offsetWidth is the width before scaling, so measuring does not feed back.
+    function measure() {
+      const space = pill!.offsetParent; // null while the bar is hidden
+      if (!space) return;
+      if (space !== watched) {
+        if (watched) observer.unobserve(watched);
+        watched = space;
+        observer.observe(space);
+      }
+      setFitScale(toolbarScale(pill!.offsetWidth, space.clientWidth));
+    }
+    observer.observe(pill);
+    measure();
+    window.addEventListener('resize', measure);
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
+
   const blankFileRef = useRef<HTMLInputElement>(null);
   const pdfFileRef   = useRef<HTMLInputElement>(null);
 
@@ -464,11 +492,14 @@ export default function BottomPillBar({
       )}
       <div
         data-pill-root
+        ref={pillRef}
         role="toolbar"
         aria-label="Workspace tools"
         style={{
           position: 'absolute', left: '50%', bottom: 60,
-          transform: 'translateX(-50%)',
+          transform: fitScale < 1 ? `translateX(-50%) scale(${fitScale})` : 'translateX(-50%)',
+          transformOrigin: 'bottom center',
+          width: 'max-content',
           zIndex: 30,
           display: 'flex', alignItems: 'center', gap: 2,
           padding: '5px 6px',
@@ -477,7 +508,6 @@ export default function BottomPillBar({
           border: '1px solid var(--bg-float-border)',
           boxShadow: 'var(--shadow-float)',
           borderRadius: 9999,
-          maxWidth: 'calc(100% - 32px)',
           flexWrap: 'nowrap',
         }}
       >

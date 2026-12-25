@@ -59,6 +59,7 @@ import GlobalSearch from '@/components/GlobalSearch';
 import OnboardingTour, { shouldShowTour, markTourCompletedLocally, saveTourCompletedToAccount, TOUR_METADATA_KEY } from '@/components/OnboardingTour';
 import { storageGet, storageSet, KEYS } from '@/lib/storage';
 import { clampPageIndex, pdfPageAt } from '@/lib/workspacePages';
+import { PHONE_BELOW, isTouchScreen, panelsOpenOverPage } from '@/lib/screenLayout';
 import { applyPreferences } from '@/lib/preferences';
 import { PLAN_LIMITS, PLAN_LABELS, STORAGE_LABELS, nextUpgradePlan, effectivePlanLimits } from '@/lib/planLimits';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -779,10 +780,18 @@ export default function WorkspacePage() {
   // ── Split view ────────────────────────────────────────────────────────────
   const [splitMode, setSplitMode] = useState(false);
   const [isMobile, setIsMobile]   = useState(false);
+  // Phones and tablets (an iPad in portrait): the side panels open over the
+  // page instead of beside it, so the document keeps the width.
+  const [overlayPanels, setOverlayPanels] = useState(false);
+  const [touchScreen, setTouchScreen]     = useState(false);
   const showSplit = splitMode && !isMobile;
 
   useEffect(() => {
-    const check = () => setIsMobile(window.innerWidth < 768);
+    const check = () => {
+      setIsMobile(window.innerWidth < PHONE_BELOW);
+      setOverlayPanels(panelsOpenOverPage(window.innerWidth));
+      setTouchScreen(isTouchScreen());
+    };
     check();
     window.addEventListener('resize', check);
     return () => window.removeEventListener('resize', check);
@@ -844,12 +853,15 @@ export default function WorkspacePage() {
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
   const [rightPanelTab, setRightPanelTab]   = useState<'notes' | 'ai' | 'chat'>('ai');
   const [navBarVisible, setNavBarVisible]   = useState(true);
-  // Phones start with the page itself: both side panels closed (they open over it).
-  const [mobilePanelsReset, setMobilePanelsReset] = useState(false);
-  if (isMobile && !mobilePanelsReset) {
-    setMobilePanelsReset(true);
-    setSidebarOpen(false);
-    setRightPanelOpen(false);
+  // Phones and tablets start with the page itself: both side panels closed
+  // (they open over it). The same when a tablet is turned to portrait.
+  const [panelsWereOverlay, setPanelsWereOverlay] = useState(false);
+  if (overlayPanels !== panelsWereOverlay) {
+    setPanelsWereOverlay(overlayPanels);
+    if (overlayPanels) {
+      setSidebarOpen(false);
+      setRightPanelOpen(false);
+    }
   }
   const [searchOpen, setSearchOpen]         = useState(false);
   const [viewMode, setViewMode]             = useState<'page' | 'scroll'>(() => {
@@ -1353,6 +1365,13 @@ export default function WorkspacePage() {
   // useSinglePageMode (step 3, declared above near useUndoClear).
 
   // ─────────────────────────────────────────────────────────────────────────
+  // Where an open side panel sits when it opens over the page. Phones: fixed
+  // under the app's top bar and this page's header. Tablets: inside the
+  // workspace row, so the main menu stays visible beside it.
+  const overlayBox = isMobile
+    ? { position: 'fixed' as const, top: 104, bottom: 0 }
+    : { position: 'absolute' as const, top: 0, bottom: 0 };
+
   return (
     <div
       className={isMobile ? 'flex flex-col overflow-hidden' : 'h-screen flex flex-col overflow-hidden'}
@@ -1597,24 +1616,24 @@ export default function WorkspacePage() {
       ) : (
 
         /* ══ Main workspace ══ */
-        <div className="flex flex-1 overflow-hidden animate-fade-in">
+        <div className="flex flex-1 overflow-hidden animate-fade-in" style={{ position: 'relative' }}>
 
           {/* ── Left sidebar (thumbnails) ── */}
-          {/* On phones the side panels open over the page, with a backdrop to close them. */}
-          {isMobile && !isFullscreen && (sidebarOpen || rightPanelOpen) && (
+          {/* On phones and tablets the side panels open over the page, with a backdrop to close them. */}
+          {overlayPanels && !isFullscreen && (sidebarOpen || rightPanelOpen) && (
             <div
               aria-hidden="true"
               onClick={() => { setSidebarOpen(false); setRightPanelOpen(false); }}
-              style={{ position: 'fixed', inset: 0, top: 104, background: 'rgba(0,0,0,0.45)', zIndex: 640 }}
+              style={{ ...overlayBox, inset: 0, top: overlayBox.top, background: 'rgba(0,0,0,0.45)', zIndex: 640 }}
             />
           )}
           <div
             style={{
-              width: isFullscreen ? 0 : sidebarOpen ? (isMobile ? 'min(85vw, 320px)' : sidebarWidth) : 0,
+              width: isFullscreen ? 0 : sidebarOpen ? (overlayPanels ? 'min(85vw, 320px)' : sidebarWidth) : 0,
               overflow: 'hidden',
               transition: isDraggingLeft ? 'none' : 'width 0.3s ease',
               flexShrink: 0,
-              ...(isMobile ? { position: 'fixed' as const, top: 104, bottom: 0, insetInlineStart: 0, zIndex: 650, background: 'var(--bg-app)' } : {}),
+              ...(overlayPanels ? { ...overlayBox, insetInlineStart: 0, zIndex: 650, background: 'var(--bg-app)', boxShadow: sidebarOpen ? '0 10px 40px rgba(0,0,0,0.35)' : undefined } : {}),
             }}
           >
             <SidebarThumbnails
@@ -1637,11 +1656,12 @@ export default function WorkspacePage() {
           </div>
 
           {/* ── Left resize handle ── */}
-          {sidebarOpen && !isFullscreen && !isMobile && (
+          {sidebarOpen && !isFullscreen && !overlayPanels && (
             <div
-              onMouseDown={startLeftDrag}
+              onPointerDown={startLeftDrag}
               style={{
-                width: 4,
+                width: touchScreen ? 12 : 4,
+                touchAction: 'none',
                 flexShrink: 0,
                 cursor: 'col-resize',
                 background: isDraggingLeft ? 'var(--accent)' : 'transparent',
@@ -2117,11 +2137,12 @@ export default function WorkspacePage() {
           </main>
 
           {/* ── Right resize handle ── */}
-          {rightPanelOpen && !isFullscreen && !isMobile && (
+          {rightPanelOpen && !isFullscreen && !overlayPanels && (
             <div
-              onMouseDown={startRightDrag}
+              onPointerDown={startRightDrag}
               style={{
-                width: 4,
+                width: touchScreen ? 12 : 4,
+                touchAction: 'none',
                 flexShrink: 0,
                 cursor: 'col-resize',
                 background: isDraggingRight ? 'var(--accent)' : 'transparent',
@@ -2136,11 +2157,11 @@ export default function WorkspacePage() {
           {/* ── Right panel (document tools) ── */}
           <div
             style={{
-              width: isFullscreen ? 0 : rightPanelOpen ? (isMobile ? 'min(92vw, 380px)' : rightPanelWidth) : 0,
+              width: isFullscreen ? 0 : rightPanelOpen ? (overlayPanels ? 'min(92vw, 380px)' : rightPanelWidth) : 0,
               overflow: 'hidden',
               transition: isDraggingRight ? 'none' : 'width 0.3s ease',
               flexShrink: 0,
-              ...(isMobile ? { position: 'fixed' as const, top: 104, bottom: 0, insetInlineEnd: 0, zIndex: 650, background: 'var(--bg-app)' } : {}),
+              ...(overlayPanels ? { ...overlayBox, insetInlineEnd: 0, zIndex: 650, background: 'var(--bg-app)', boxShadow: rightPanelOpen ? '0 10px 40px rgba(0,0,0,0.35)' : undefined } : {}),
             }}
           >
             <RightPanelTabs
