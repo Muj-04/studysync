@@ -1,6 +1,6 @@
 import { createClient } from './client';
 import { assertDocumentOwner, knownDocumentGeneration, requireDocumentGeneration, DocumentConflictError } from './documentProtocol';
-import { isDocumentRecoveryOnly, acknowledgeDocumentWrite, failDocumentWrite, nextDocumentWrite, observeDocumentCollection, observeDocumentCollectionSnapshot, stageDocumentWrite, retryDocumentWrites, listDocumentWrites, UNKNOWN_GENERATION, type DocumentScope, type DocumentWrite } from '@/lib/documentOutbox';
+import { isDocumentRecoveryOnly, acknowledgeDocumentWrite, failDocumentWrite, markDocumentWriteInFlight, releaseDocumentWriteInFlight, nextDocumentWrite, observeDocumentCollection, observeDocumentCollectionSnapshot, stageDocumentWrite, retryDocumentWrites, listDocumentWrites, UNKNOWN_GENERATION, type DocumentScope, type DocumentWrite } from '@/lib/documentOutbox';
 import { enqueueDocumentWrite } from '@/lib/persistence/documentQueue';
 
 export type DocumentCollection = 'text_notes' | 'bookmarks' | 'key_terms' | 'blank_pages' | 'flashcards' | 'drawings' | 'page_image_annotations' | 'session_state';
@@ -78,6 +78,35 @@ export async function localDocumentOwner(expectedOwner?: string): Promise<string
   if (expectedOwner) return expectedOwner;
   return documentOwner();
 }
+/**
+ * Drawing saves wait for a short pause in drawing before they are sent. Each
+ * stroke is already kept on this device (outbox) the moment it ends, so the
+ * wait loses nothing; it turns a burst of strokes into one upload instead of
+ * one per stroke. Never longer than DRAWING_MAX_WAIT_MS from the first unsent
+ * stroke, and right away when the page is hidden or closed.
+ */
+const DRAWING_PAUSE_MS = 1500;
+const DRAWING_MAX_WAIT_MS = 5000;
+const drawingBursts = new Map<string, { first: number; last: number }>();
+let flushDrawings = false;
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const flush = () => { flushDrawings = true; window.setTimeout(() => { flushDrawings = false; }, 1000); };
+  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+}
+async function waitForDrawingPause(scopeKey: string): Promise<void> {
+  const now = Date.now();
+  const burst = drawingBursts.get(scopeKey);
+  drawingBursts.set(scopeKey, { first: burst?.first ?? now, last: now });
+  for (;;) {
+    const current = drawingBursts.get(scopeKey);
+    if (!current || flushDrawings) return; // already sent by a newer save, or page closing
+    const t = Date.now();
+    const left = Math.min(current.last + DRAWING_PAUSE_MS, current.first + DRAWING_MAX_WAIT_MS) - t;
+    if (left <= 0) return;
+    await new Promise(resolve => setTimeout(resolve, Math.min(left, 250)));
+  }
+}
 /** Durable capture happens before queueing; retries preserve identity, payload and baseline. */
 export async function writeDocumentCollection(collection: DocumentCollection, documentId: string, rows: unknown[], pageKey: string | null = null, expectedOwner?: string): Promise<void> {
   const ownerId = await localDocumentOwner(expectedOwner);
@@ -90,12 +119,16 @@ export async function writeDocumentCollection(collection: DocumentCollection, do
     initializedScopes.add(scopeKey);
   }
   const staged = stageDocumentWrite(scope, rows);
+  // Clearing (no rows) goes out right away: "delete all drawings" clears page by page.
+  if (collection === 'drawings' && rows.length > 0) await waitForDrawingPause(scopeKey);
   await enqueueDocumentWrite(documentId, async () => {
     await assertDocumentOwner(ownerId);
     for (;;) {
       const entry = nextDocumentWrite(scope);
       if (!entry) return;
       if (entry.status !== 'pending') throw new DocumentConflictError(entry.error ?? 'Document edits need explicit recovery.');
+      markDocumentWriteInFlight(entry.writeId);
+      drawingBursts.delete(scopeKey);
       try {
         const revision = await executeDocumentWrite(entry);
         acknowledgeDocumentWrite(entry, revision);
@@ -104,6 +137,8 @@ export async function writeDocumentCollection(collection: DocumentCollection, do
       } catch (error) {
         failDocumentWrite(entry, error, error instanceof DocumentConflictError);
         throw error;
+      } finally {
+        releaseDocumentWriteInFlight(entry.writeId);
       }
       if (entry.writeId === staged.writeId) return;
     }

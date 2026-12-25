@@ -77,3 +77,19 @@ test('the notice is plain language, hidden when empty, translated, and Discard a
   assert.match(src, /onClick=\{\(\) => discard\(item\.id, name\)\}>\{t\('rec_discard'\)\}</, 'second click discards');
   assert.doesNotMatch(src, /retained writes|Deletion wins|cloud revision|Export recovery ZIP/, 'no developer jargon');
 });
+
+test('the banner ignores saves that are simply uploading, and shows real problems', () => {
+  const { hasSaveProblem, STUCK_AFTER_MS } = loadSource('src/lib/saveProblem.ts', {});
+  const now = 1_000_000;
+  const write = (extra = {}) => ({ ...scope('doc'), writeId: 'w', expectedRevision: 1, rows: [], status: 'pending', createdAt: now - 1000, ...extra });
+  assert.equal(hasSaveProblem([], now), false);
+  assert.equal(hasSaveProblem([{ pending: [write()] }], now), false, 'uploading normally');
+  assert.equal(hasSaveProblem([{ local: { documentId: 'doc', snapshots: {} }, pending: [write()] }], now), false, 'safety copy while its save is on the way');
+  assert.equal(hasSaveProblem([{ pending: [write({ error: 'offline' })] }], now), true, 'a send failed');
+  assert.equal(hasSaveProblem([{ pending: [write({ createdAt: now - STUCK_AFTER_MS })] }], now), true, 'stuck');
+  assert.equal(hasSaveProblem([{ pending: [write({ status: 'conflict' })] }], now), true, 'needs recovery');
+  assert.equal(hasSaveProblem([{ pending: [write({ status: 'blocked', expectedRevision: null })] }], now), true, 'no known cloud version');
+  assert.equal(hasSaveProblem([{ local: { documentId: 'doc', snapshots: {} }, pending: [] }], now), true, 'safety copy not being uploaded');
+  assert.equal(hasSaveProblem([{ pending: [write()] }], now, true), true, 'offline with saves waiting');
+  assert.equal(hasSaveProblem([], now, true), false, 'offline with nothing waiting');
+});
