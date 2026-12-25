@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState, useRef, useEffect, useCallback } from 'react';
+import ConfirmDeleteButton from '@/components/ConfirmDeleteButton';
 import {
   StickyNote, Pencil, Bookmark as BookmarkIcon, Layers,
   Plus, Mic, FileText, Trash2, Play, Pause,
@@ -570,9 +571,10 @@ function NoteCard({
       </p>
 
       {onDelete && (
-        <button
-          onClick={(e) => { e.stopPropagation(); onDelete(); }}
-          aria-label="Delete note"
+        <ConfirmDeleteButton
+          onConfirm={onDelete}
+          stopPropagation
+          label="Delete note"
           className="opacity-0 group-hover:opacity-100"
           style={{
             position: 'absolute', top: 6, right: 6,
@@ -586,7 +588,7 @@ function NoteCard({
           onMouseOut={(e)  => { (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
         >
           <Trash2 size={11} />
-        </button>
+        </ConfirmDeleteButton>
       )}
     </div>
   );
@@ -665,9 +667,10 @@ function VoiceCard({
         </p>
       </div>
       {onDelete && (
-        <button
-          onClick={(e) => { e.stopPropagation(); onDelete(); }}
-          aria-label="Delete voice note"
+        <ConfirmDeleteButton
+          onConfirm={onDelete}
+          stopPropagation
+          label="Delete voice note"
           className="opacity-0 group-hover:opacity-100"
           style={{
             width: 22, height: 22, borderRadius: 5,
@@ -680,7 +683,7 @@ function VoiceCard({
           onMouseOut={(e)  => Object.assign(e.currentTarget.style, { color: 'var(--text-3)', background: 'transparent' })}
         >
           <Trash2 size={11} />
-        </button>
+        </ConfirmDeleteButton>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 'use client';
 import { useRef, useState, useEffect } from 'react';
+import ConfirmDeleteButton from '@/components/ConfirmDeleteButton';
 import {
   MousePointer, StickyNote, Pencil, Highlighter, Type, ImagePlus, Bookmark,
   Mic, Trash2, Users, Eraser, X, FilePlus,
@@ -1093,15 +1094,15 @@ export default function BottomPillBar({
                             {Math.round(img.width * 100)}% × {Math.round(img.height * 100)}%
                           </p>
                         </div>
-                        <button
-                          onClick={() => { onDeletePageImage?.(pageNumber, img.id); }}
+                        <ConfirmDeleteButton
+                          onConfirm={() => { onDeletePageImage?.(pageNumber, img.id); }}
+                          label="Delete image"
                           style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 4, border: '1px solid transparent', background: 'transparent', color: 'var(--red)', cursor: 'pointer', flexShrink: 0, transition: 'background 0.12s' }}
                           onMouseOver={(e) => { e.currentTarget.style.background = 'var(--red-muted)'; e.currentTarget.style.borderColor = 'var(--red)'; }}
                           onMouseOut={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.borderColor = 'transparent'; }}
-                          title="Delete image"
                         >
                           <Trash2 size={13} />
-                        </button>
+                        </ConfirmDeleteButton>
                       </div>
                     );
                   })

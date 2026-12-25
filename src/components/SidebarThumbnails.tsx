@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import ConfirmDeleteButton from '@/components/ConfirmDeleteButton';
 import { FileText, Presentation, X, FileImage, Bookmark, ChevronRight, Loader2, GripVertical, MoreHorizontal, Trash2 } from 'lucide-react';
 import {
   DndContext, closestCenter, DragOverlay,
@@ -816,11 +817,14 @@ export default function SidebarThumbnails({
                                   zIndex: 100,
                                 }}
                               >
-                                <button
-                                  onClick={() => {
+                                <ConfirmDeleteButton
+                                  onConfirm={() => {
                                     onDeleteBlankPage(vp.blankPage.id);
                                     setOpenBlankMenuId(null);
                                   }}
+                                  label="Delete blank page"
+                                  confirmText="Press again to delete"
+                                  armedStyle={{ width: '100%', justifyContent: 'center' }}
                                   style={{
                                     display: 'flex', alignItems: 'center', gap: 8,
                                     width: '100%', height: 28, padding: '0 10px',
@@ -836,7 +840,7 @@ export default function SidebarThumbnails({
                                 >
                                   <Trash2 size={12} />
                                   Delete blank page
-                                </button>
+                                </ConfirmDeleteButton>
                               </div>
                             )}
                           </div>

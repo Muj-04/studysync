@@ -65,7 +65,7 @@ const FEATURES = [
 ] as const;
 
 const FREE_FEATURES    = ['Up to 3 documents', '30 MB voice storage', 'All drawing & note tools', 'AI (3 requests/month)'];
-const PREMIUM_FEATURES = ['Unlimited documents', '1 GB voice storage', 'All drawing & note tools', 'AI (300 req/month)', 'Study Rooms (5 members)', 'Invite friends to rooms'];
+const PREMIUM_FEATURES = ['Unlimited documents', '1 GB voice storage', 'All drawing & note tools', 'AI (300 req/month, 40 a day)', 'Study Rooms (5 members)', 'Invite friends to rooms'];
 const PRO_FEATURES     = ['Everything in Premium', '5 GB voice storage', 'AI (1,000 req/month)', 'Study Rooms (20 members)', 'Up to 100 AI requests a day', 'Priority support', 'Early access to features'];
 
 // ── Sub-components ────────────────────────────────────────────────────────────

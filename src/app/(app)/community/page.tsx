@@ -1,5 +1,6 @@
 'use client';
 import { useLanguage } from '@/contexts/LanguageContext';
+import ConfirmDeleteButton from '@/components/ConfirmDeleteButton';
 import type { TranslationKey } from '@/lib/i18n';
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
@@ -172,10 +173,10 @@ function CommentSection({
                     {timeAgo(c.createdAt, t)}
                   </span>
                   {myUserId === c.userId && (
-                    <button
-                      onClick={() => onDeleteComment(post.id, c.id)}
-                      title={t('cm_delete_comment')}
-                      aria-label={t('cm_delete_comment')}
+                    <ConfirmDeleteButton
+                      onConfirm={() => { void onDeleteComment(post.id, c.id); }}
+                      label={t('cm_delete_comment')}
+                      armedStyle={{ padding: '2px 8px', borderRadius: 5 }}
                       style={{
                         marginLeft: 'auto',
                         background: 'none', border: 'none', cursor: 'pointer',
@@ -185,7 +186,7 @@ function CommentSection({
                       onMouseOut={(e)  => { (e.currentTarget as HTMLButtonElement).style.color = 'var(--text-3)'; }}
                     >
                       <Trash2 size={11} />
-                    </button>
+                    </ConfirmDeleteButton>
                   )}
                   {myUserId && myUserId !== c.userId && (
                     <button
@@ -416,8 +417,11 @@ function PostCard({
                   </button>
                 )}
                 {isOwn && (
-                  <button
-                    onClick={() => { setMenuOpen(false); onDelete(post.id); }}
+                  <ConfirmDeleteButton
+                    onConfirm={() => { setMenuOpen(false); onDelete(post.id); }}
+                    label={t('cm_delete_post')}
+                    confirmText="Press again to delete"
+                    armedStyle={{ width: '100%', justifyContent: 'center' }}
                     style={{
                       display: 'flex', alignItems: 'center', gap: 8, width: '100%',
                       height: 32, padding: '0 10px', borderRadius: 6,
@@ -431,7 +435,7 @@ function PostCard({
                   >
                     <Trash2 size={13} />
                     {t('cm_delete_post')}
-                  </button>
+                  </ConfirmDeleteButton>
                 )}
               </div>
             )}

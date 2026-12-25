@@ -1,5 +1,6 @@
 'use client';
 import { Suspense, useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import ConfirmDeleteButton from '@/components/ConfirmDeleteButton';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Search, UserPlus, X, Check, MessageCircle,
@@ -648,8 +649,11 @@ function FriendCard({
                   {inviteSent ? 'Invite sent' : `Invite to ${activeRoom.roomName}`}
                 </button>
               )}
-              <button
-                onClick={() => { setMenuOpen(false); onRemove(f.friendshipId, f.userId); }}
+              <ConfirmDeleteButton
+                onConfirm={() => { setMenuOpen(false); onRemove(f.friendshipId, f.userId); }}
+                label="Remove friend"
+                confirmText="Press again to remove"
+                armedStyle={{ width: '100%', justifyContent: 'center' }}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 8, width: '100%',
                   height: 32, padding: '0 10px', borderRadius: 6,
@@ -663,7 +667,7 @@ function FriendCard({
               >
                 <Trash2 size={13} />
                 Remove friend
-              </button>
+              </ConfirmDeleteButton>
               <button
                 onClick={() => { setMenuOpen(false); onBlock(f.userId); }}
                 style={{
