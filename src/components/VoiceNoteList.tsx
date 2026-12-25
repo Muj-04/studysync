@@ -1,5 +1,6 @@
 'use client';
 import { useState, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
+import ConfirmDeleteButton from '@/components/ConfirmDeleteButton';
 import { Play, Pause, Trash2, Pencil } from 'lucide-react';
 import type { VoiceNote } from '@/types';
 
@@ -190,9 +191,9 @@ function NoteItem({
             link.download = `${note.title ?? 'recording'}.${note.audioBlob.type.includes('ogg') ? 'ogg' : note.audioBlob.type.includes('mp4') ? 'mp4' : 'webm'}`;
             link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
           }}>Export</button>}
-          <button
-            onClick={() => onDelete(note.id)}
-            title="Delete"
+          <ConfirmDeleteButton
+            onConfirm={() => onDelete(note.id)}
+            label="Delete voice note"
             style={{
               width: 22, height: 22,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -206,7 +207,7 @@ function NoteItem({
             onMouseOut={(e) => Object.assign(e.currentTarget.style, { color: 'var(--text-3)', background: 'none' })}
           >
             <Trash2 size={10} />
-          </button>
+          </ConfirmDeleteButton>
         </div>
       </div>
 

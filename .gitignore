@@ -50,3 +50,6 @@ public/workbox-*.js.map
 
 # Supabase CLI local metadata
 supabase/.temp/
+
+# Local Claude Code settings (per machine; they can pre-approve commands)
+.claude/settings.local.json

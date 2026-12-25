@@ -176,7 +176,7 @@ export default function LandingHero() {
             <li><Check size={14} /> Upload and annotate PDFs</li>
             <li><Check size={14} /> Ask AI for summaries and explanations</li>
             <li><Check size={14} /> Create notes and flashcards</li>
-            <li><Check size={14} /> Join friends in live study rooms</li>
+            <li><Check size={14} /> Record voice notes on any page</li>
           </ul>
           <div className={styles.cardFoot}><ShieldCheck size={14} /> Secure account-based workspace</div>
         </div>

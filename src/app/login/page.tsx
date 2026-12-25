@@ -209,7 +209,7 @@ export default function LoginPage() {
           <span><FileText size={15} /><b>All in one</b><small>Notes, flashcards, files, and more.</small></span>
           <span><Users size={15} /><b>Study together</b><small>Create groups and collaborate easily.</small></span>
           <span><Sparkles size={15} /><b>Smarter studying</b><small>Tools that help you learn faster.</small></span>
-          <span><Layers size={15} /><b>Anywhere</b><small>Sync across all your devices.</small></span>
+          <span><Layers size={15} /><b>Anywhere</b><small>Your notes follow you to every device.</small></span>
         </div>
       </section>
 

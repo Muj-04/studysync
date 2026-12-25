@@ -9,6 +9,8 @@ import LeftRail from '@/components/LeftRail';
 import NotificationBell from '@/components/NotificationBell';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getMyPrivateProfile } from '@/lib/supabase/profiles';
+import { MAX_ACTIVE_DEVICES } from '@/lib/supabase/activeSessions';
+import { ROOM_DURATION_HOURS } from '@/lib/planLimits';
 import { openBillingPortal } from '@/lib/billing/openPortal';
 
 type Plan = 'free' | 'premium' | 'pro';
@@ -230,6 +232,7 @@ export default function PricingPage() {
 
           <div className="pricing-footnote">
             <p>Prices shown in USD. Payments are processed securely through Stripe.</p>
+            <p>Paid plans can be used on up to {MAX_ACTIVE_DEVICES} devices at the same time. A study room stays open for {ROOM_DURATION_HOURS} hours.</p>
             <a href={`mailto:${SUPPORT_EMAIL}`}>Questions? Contact support <ArrowRight size={13} /></a>
           </div>
         </main>
