@@ -11,6 +11,8 @@ import {
   markMessagesRead,
 } from '@/lib/supabase/db';
 import { activeDmChatRef } from '@/lib/activeDmChat';
+import { useLanguage } from '@/contexts/LanguageContext';
+import ReportDialog from '@/components/ReportDialog';
 
 /**
  * Reusable inner view of a 1:1 direct-message conversation:
@@ -50,6 +52,9 @@ export default function ChatConversationView({
   const [text,     setText]     = useState('');
   const [sending,  setSending]  = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const { t } = useLanguage();
+  // The received message being reported (the dialog also offers to block its sender).
+  const [reportMessageId, setReportMessageId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const onReadRef = useRef(onConversationRead);
   const conversationGeneration = useRef(0);
@@ -218,8 +223,19 @@ export default function ChatConversationView({
                 }}>
                   {m.content}
                 </div>
-                <span style={{ fontSize: 10.5, color: 'var(--text-3)', padding: '0 5px' }}>
+                <span style={{ fontSize: 10.5, color: 'var(--text-3)', padding: '0 5px', display: 'flex', alignItems: 'center', gap: 8 }}>
                   {fmtTime(m.createdAt)}
+                  {!mine && (
+                    <button
+                      onClick={() => setReportMessageId(m.id)}
+                      style={{
+                        background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                        color: 'var(--text-3)', fontSize: 10.5, fontFamily: 'inherit', textDecoration: 'underline',
+                      }}
+                    >
+                      {t('rp_report_message')}
+                    </button>
+                  )}
                 </span>
               </div>
             );
@@ -272,6 +288,14 @@ export default function ChatConversationView({
         </button>
         </div>
       </div>
+      {reportMessageId && (
+        <ReportDialog
+          targetType="message"
+          targetId={reportMessageId}
+          authorId={friendId}
+          onClose={() => setReportMessageId(null)}
+        />
+      )}
     </div>
   );
 }

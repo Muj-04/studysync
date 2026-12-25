@@ -3,7 +3,7 @@ import { Suspense, useEffect, useState, useCallback, useRef, useMemo } from 'rea
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Search, UserPlus, X, Check, MessageCircle,
-  MoreHorizontal, Users, Trash2,
+  MoreHorizontal, Users, Trash2, Ban,
 } from 'lucide-react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
@@ -13,6 +13,9 @@ import {
   getUnreadMessageCounts, getMutualFriendCounts,
 } from '@/lib/supabase/db';
 import ChatPanel from '@/components/ChatPanel';
+import { blockUser } from '@/lib/supabase/safety';
+import { ConfirmModal } from '@/features/settings/ConfirmModal';
+import { useLanguage } from '@/contexts/LanguageContext';
 import type { UserResult, FriendEntry, FriendRequest, MyFriendship } from '@/lib/supabase/db';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
 import { getSignedInUser, loginPathForCurrentPage } from '@/lib/supabase/signedInUser';
@@ -325,7 +328,7 @@ function AddFriendCard({
 
 function RequestsSection({
   incoming, outgoing, mutualMap, busyId,
-  onAccept, onReject, onCancel,
+  onAccept, onReject, onCancel, onBlock,
 }: {
   incoming: FriendRequest[];
   outgoing: FriendRequest[];
@@ -334,6 +337,7 @@ function RequestsSection({
   onAccept: (friendshipId: string, otherUserId: string) => void;
   onReject: (friendshipId: string, otherUserId: string) => void;
   onCancel: (friendshipId: string, otherUserId: string) => void;
+  onBlock: (otherUserId: string) => void;
 }) {
   if (incoming.length === 0 && outgoing.length === 0) return null;
   return (
@@ -413,6 +417,26 @@ function RequestsSection({
                   onMouseOut={(e)  => Object.assign(e.currentTarget.style, { background: 'transparent',     color: 'var(--text-2)', borderColor: 'var(--border)' })}
                 >
                   <X size={16} strokeWidth={2.2} />
+                </button>
+                <button
+                  onClick={() => onBlock(r.userId)}
+                  disabled={pending}
+                  title="Block user"
+                  aria-label="Block user"
+                  style={{
+                    width: 34, height: 34, borderRadius: 8,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    background: 'transparent',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text-2)',
+                    cursor: pending ? 'not-allowed' : 'pointer',
+                    opacity: pending ? 0.6 : 1,
+                    transition: 'background 0.12s, color 0.12s, border-color 0.12s',
+                  }}
+                  onMouseOver={(e) => Object.assign(e.currentTarget.style, { background: 'var(--red-muted)', color: 'var(--red)', borderColor: 'var(--red)' })}
+                  onMouseOut={(e)  => Object.assign(e.currentTarget.style, { background: 'transparent',     color: 'var(--text-2)', borderColor: 'var(--border)' })}
+                >
+                  <Ban size={15} strokeWidth={2.2} />
                 </button>
               </div>
             </Card>
@@ -494,7 +518,7 @@ function SectionHeader({ children }: { children: React.ReactNode }) {
 
 function FriendCard({
   f, unread, mutuals, activeRoom, inviteSent,
-  onChat, onRemove, onInvite,
+  onChat, onRemove, onInvite, onBlock,
 }: {
   f: FriendEntry;
   unread: number;
@@ -504,6 +528,7 @@ function FriendCard({
   onChat: (f: FriendEntry) => void;
   onRemove: (friendshipId: string, otherUserId: string) => void;
   onInvite: (friendUserId: string) => void;
+  onBlock: (otherUserId: string) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -638,6 +663,22 @@ function FriendCard({
               >
                 <Trash2 size={13} />
                 Remove friend
+              </button>
+              <button
+                onClick={() => { setMenuOpen(false); onBlock(f.userId); }}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 8, width: '100%',
+                  height: 32, padding: '0 10px', borderRadius: 6,
+                  background: 'transparent', border: 'none',
+                  color: 'var(--red)', cursor: 'pointer',
+                  fontSize: 12.5, fontWeight: 500, textAlign: 'left', fontFamily: 'inherit',
+                  transition: 'background 0.12s',
+                }}
+                onMouseOver={(e) => { (e.currentTarget as HTMLElement).style.background = 'var(--red-muted)'; }}
+                onMouseOut={(e)  => { (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
+              >
+                <Ban size={13} />
+                Block user
               </button>
             </div>
           )}
@@ -802,6 +843,27 @@ export default function FriendsPage() {
     setBusyId(null);
   }, []);
 
+  // Blocking ends the friendship and any request between the two (the database
+  // does that); this removes the person from what is on screen.
+  const { t } = useLanguage();
+  const [blockTarget, setBlockTarget] = useState<string | null>(null);
+  const [blockBusy, setBlockBusy] = useState(false);
+  const [blockError, setBlockError] = useState<string | undefined>(undefined);
+  const confirmBlock = useCallback(async () => {
+    if (!blockTarget) return;
+    setBlockBusy(true); setBlockError(undefined);
+    const done = await blockUser(blockTarget);
+    setBlockBusy(false);
+    if (!done) { setBlockError(t('bl_failed')); return; }
+    setFriends((prev) => prev.filter((f) => f.userId !== blockTarget));
+    setIncoming((prev) => prev.filter((r) => r.userId !== blockTarget));
+    setOutgoing((prev) => prev.filter((r) => r.userId !== blockTarget));
+    setMyFriendships((prev) => prev.filter((f) => f.otherUserId !== blockTarget));
+    setOpenChat((prev) => (prev?.userId === blockTarget ? null : prev));
+    setBlockTarget(null);
+  }, [blockTarget, t]);
+  const askBlock = useCallback((otherUserId: string) => { setBlockError(undefined); setBlockTarget(otherUserId); }, []);
+
   const handleInvite = useCallback(async (friendUserId: string) => {
     if (!activeRoom) return;
     const result = await inviteToRoom(friendUserId, activeRoom.roomId, activeRoom.roomName);
@@ -878,6 +940,7 @@ export default function FriendsPage() {
             onAccept={handleAccept}
             onReject={handleReject}
             onCancel={handleCancel}
+            onBlock={askBlock}
           />
         )}
 
@@ -964,6 +1027,7 @@ export default function FriendsPage() {
                   onChat={setOpenChat}
                   onRemove={handleRemoveFriend}
                   onInvite={handleInvite}
+                  onBlock={askBlock}
                 />
               ))}
             </div>
@@ -988,6 +1052,17 @@ export default function FriendsPage() {
           myUserId={myUserId}
           onClose={() => setOpenChat(null)}
           onConversationRead={handleConversationRead}
+        />
+      )}
+      {blockTarget && (
+        <ConfirmModal
+          title={t('bl_confirm_title')}
+          body={t('bl_confirm_body')}
+          confirmLabel={t('bl_confirm')}
+          onConfirm={confirmBlock}
+          onCancel={() => { if (!blockBusy) setBlockTarget(null); }}
+          loading={blockBusy}
+          error={blockError}
         />
       )}
     </div>

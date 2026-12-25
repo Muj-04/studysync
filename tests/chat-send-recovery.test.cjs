@@ -20,6 +20,9 @@ function mount(t) {
   const setMessages = update => { messages = update(messages); };
   const { default: Conversation } = loadSource('src/components/ChatConversationView.tsx', {
     react: harness.react,
+    // The report dialog and its texts are not the subject of these tests.
+    '@/contexts/LanguageContext': { useLanguage: () => ({ t: (key) => key }) },
+    '@/components/ReportDialog': { default: () => null },
     '@/lib/supabase/client': { createClient: () => client },
     '@/hooks/useConversationHistory': { useConversationHistory: () => ({ messages, setMessages, loading: false }) },
     '@/lib/supabase/db': { markMessagesRead: async () => {}, sendDirectMessage: (friend, text) => new Promise((resolve, reject) => { sends.push({ friend, text, resolve, reject }); }) },

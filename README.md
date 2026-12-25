@@ -230,6 +230,8 @@ Implemented controls include:
 - Origin allowlisting for browser API requests, security response headers, and no-store headers on protected pages.
 - File size, extension, magic-byte, and suspicious filename validation for PDF/PPTX uploads.
 - Authenticated, service-controlled account deletion with Storage and subscription cleanup.
+- Server-side length limits on community posts and comments, user blocking, and content reports.
+- Browser error reports without personal data: no session replay, no IP addresses, and addresses stripped of their query strings.
 
 Never expose `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, or LiveKit server credentials to client code.
 
@@ -292,6 +294,25 @@ Open [http://localhost:3000](http://localhost:3000).
 | `npm run lint` | Run ESLint |
 | `npx tsc --noEmit` | Run an explicit TypeScript check |
 
+### Reports and blocking
+
+Users can block another user (posts, comments, friend requests, direct messages and room invitations stop in both directions) and report a post, a comment, a received message or a user. Blocked users are listed in Settings, under Privacy.
+
+There is no moderator screen yet. Reports are read by the owner in the Supabase dashboard (or with the service role):
+
+```sql
+SELECT created_at, target_type, reason, details, snapshot, reported_user_id
+FROM public.content_reports
+WHERE status = 'open'
+ORDER BY created_at;
+```
+
+`snapshot` is a copy of the reported text, taken by the database when the report was made, so it remains after the original is deleted. After handling a report, set its `status` to `reviewed`, `actioned` or `dismissed` and fill in `resolved_at`.
+
+### Legal pages
+
+`/privacy` and `/terms` are drafts written from what the code does. They show a draft notice until `reviewed` is set to `true` in `src/lib/legal.ts`, which also lists the decisions that are still missing from the text (legal name, minimum age, refunds, governing law, retention periods, data location). Have both pages reviewed by a lawyer before removing the notice. When a new outside service starts to receive user data, add it to the privacy policy.
+
 ### Production checklist
 
 1. Configure all required environment variables in Vercel.
@@ -301,6 +322,7 @@ Open [http://localhost:3000](http://localhost:3000).
 5. Point Stripe webhooks to `/api/stripe/webhook` and configure the signing secret.
 6. Configure LiveKit credentials if study-room voice chat is enabled.
 7. Run `npm run build` before deployment.
+8. Set `NEXT_PUBLIC_SENTRY_DSN` for Production and Preview. Browser, server and edge error reporting all read it; without it, Sentry is off.
 
 ## Project Structure
 

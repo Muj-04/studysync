@@ -344,6 +344,10 @@ export default function RegisterPage() {
           >
             {loading ? 'Creating account…' : 'Create Account'}
           </button>
+          <p className={styles.legalNote}>
+            By creating an account you agree to the <Link href="/terms">Terms of Service</Link> and
+            the <Link href="/privacy">Privacy Policy</Link>.
+          </p>
 
           <p className={styles.loginPrompt}>
             Already have an account? <Link href="/login">Log in</Link>

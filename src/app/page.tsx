@@ -518,8 +518,9 @@ export default function LandingPage() {
           <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.25)', margin: 0 }}>
             © 2026 StudySync. All rights reserved.
           </p>
-          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.25)', margin: 0 }}>
-            Built for learners everywhere.
+          <p style={{ fontSize: 13, margin: 0, display: 'flex', gap: 18 }}>
+            <Link href="/privacy" style={{ color: 'rgba(255,255,255,0.55)', textDecoration: 'underline' }}>Privacy Policy</Link>
+            <Link href="/terms" style={{ color: 'rgba(255,255,255,0.55)', textDecoration: 'underline' }}>Terms of Service</Link>
           </p>
         </div>
       </footer>

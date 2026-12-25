@@ -17,6 +17,10 @@ export function safeReturnPath(value: string | null, fallback = '/dashboard') {
   try {
     const url = new URL(value, 'https://studysync.invalid');
     if (url.origin !== 'https://studysync.invalid') return fallback;
+    // Dot segments are resolved by the parser: "/.//evil.example" becomes
+    // "//evil.example", which a browser reads as another site. Judge the path
+    // as it will be used, not as it was written.
+    if (url.pathname.startsWith('//') || url.pathname.includes('\\')) return fallback;
     return url.pathname + url.search + url.hash;
   } catch { return fallback; }
 }
