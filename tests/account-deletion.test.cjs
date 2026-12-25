@@ -156,7 +156,7 @@ async function fillAccount({ user, friend, stranger, blocker }) {
   return { failed, doc, hosted, joined, theirPost: theirPost.id };
 }
 
-test('deleting an account removes the user from every table, apart from a short written-down list', async () => {
+test('deleting an account leaves nothing in the database that names the user', async () => {
   const [user, friend, stranger, blocker] = [await makeUser(db, { plan: 'premium' }), await makeUser(db, { plan: 'premium' }), await makeUser(db), await makeUser(db)];
   const seeded = await fillAccount({ user, friend, stranger, blocker });
   assert.deepEqual(seeded.failed, [], 'the test data could not be created');
@@ -173,24 +173,13 @@ test('deleting an account removes the user from every table, apart from a short 
   const { error } = await supabaseOver(db).rpc('delete_user_account', { p_user_id: user });
   assert.equal(error, null);
 
-  // KNOWN GAP, written down so that it cannot grow unnoticed: three internal tables, which no
-  // user can read, still hold the id of the deleted account. Nothing else does. When the
-  // deletion function is extended to clear them, this list becomes {}.
-  assert.deepEqual(await whereNamed(user), {
-    // one marker per deleted document (it stops an offline device from bringing a document back);
-    'public.document_lifetimes.user_id': 1,
-    // a change counter per account;
-    'public.document_owner_epochs.user_id': 1,
-    // the work list that removes audio files from storage: the owner, and the file path
-    // (which starts with the owner's id) of each of their two recordings.
-    'recording_private.operations.owner_id': 2,
-    'recording_private.operations.object_path': 1,
-  });
-  // The same work list keeps the title the user gave the recording: also part of the known gap.
-  assert.deepEqual(await whereNamed(RECORDING_TITLE), { 'recording_private.operations.title': 1 });
-  // The recordings themselves are queued for removal from storage, not left as they were.
-  const { rows: states } = await db.query('SELECT DISTINCT state FROM recording_private.operations WHERE owner_id = $1', [user]);
-  assert.deepEqual(states, [{ state: 'deleting' }]);
+  // Nothing: not the id, and not the user's own words.
+  assert.deepEqual(await whereNamed(user), {});
+  assert.deepEqual(await whereNamed(RECORDING_TITLE), {});
+  // The work list still holds the friend's recording from the room that was deleted with the
+  // account: its audio has to be removed from storage, and the friend still exists.
+  const { rows: left } = await db.query('SELECT owner_id, state FROM recording_private.operations');
+  assert.deepEqual(left, [{ owner_id: friend, state: 'deleting' }]);
 
   // The friend's own things are still there, including their room, with the deleted user's traces gone.
   const count = async (sql, params) => (await db.query(sql, params)).rows[0].n;
@@ -203,6 +192,67 @@ test('deleting an account removes the user from every table, apart from a short 
   assert.equal(await count('SELECT count(*)::int AS n FROM public.post_comments WHERE post_id = $1', [seeded.theirPost]), 0);
   // Reports written by other people survive, so a moderator can still act on them.
   assert.equal(await count('SELECT count(*)::int AS n FROM public.content_reports WHERE reporter_id = ANY($1)', [[friend, stranger]]), 2);
+});
+
+test('a recording whose audio is still in storage is kept for the worker, without the title, and goes when the file does', async () => {
+  const { runRecordingRecoveryWorker } = loadSource('src/lib/server/recordingWorker.ts');
+  const [user, survivor] = [await makeUser(db, { plan: 'premium' }), await makeUser(db, { plan: 'premium' })];
+  await db.query(`INSERT INTO storage.buckets (id, name, public) VALUES ('voice-notes', 'voice-notes', false) ON CONFLICT (id) DO NOTHING`);
+
+  // The upload reached storage but the app never confirmed it: the file exists, the note does not.
+  const unconfirmedUpload = async (owner) => {
+    const documentId = `doc-${randomUUID()}`;
+    const { rows: [document] } = await asUser(db, owner, (tx) => tx.query(
+      `INSERT INTO public.documents (id, user_id, name) VALUES ($1, $2, 'Lecture.pdf') RETURNING generation`, [documentId, owner]));
+    const noteId = randomUUID();
+    const objectPath = `${owner}/${noteId}.webm`;
+    const { rows: [operation] } = await db.query(`
+      INSERT INTO recording_private.operations (note_id, owner_id, scope, scope_id, document_generation, object_path, state, mime, byte_size, page_number, duration, recorded_at, title, next_attempt_at)
+      VALUES ($1, $2, 'document', $3, $4, $5, 'awaiting_upload', 'audio/webm', 10, '1', 1, now(), '${RECORDING_TITLE}', now() - interval '1 minute') RETURNING id`,
+      [noteId, owner, documentId, document.generation, objectPath]);
+    await db.query(`INSERT INTO storage.objects (bucket_id, name, metadata) VALUES ('voice-notes', $1, '{"size": 10, "mimetype": "audio/webm"}')`, [objectPath]);
+    return { id: operation.id, objectPath };
+  };
+  const orphaned = await unconfirmedUpload(user);
+  const others = await unconfirmedUpload(survivor);
+  const inStorage = async (objectPath) => (await db.query(`SELECT count(*)::int AS n FROM storage.objects WHERE bucket_id = 'voice-notes' AND name = $1`, [objectPath])).rows[0].n === 1;
+  const operation = async (id) => (await db.query('SELECT state, title FROM recording_private.operations WHERE id = $1', [id])).rows;
+
+  // The real worker, with the database behind it and a storage that removes the file's row.
+  const removed = [];
+  const server = {
+    ...supabaseOver(db),
+    storage: { from: (bucket) => ({ remove: async (paths) => {
+      for (const path of paths) { removed.push(`${bucket}/${path}`); await db.query('DELETE FROM storage.objects WHERE bucket_id = $1 AND name = $2', [bucket, path]); }
+      return { error: null };
+    } }) },
+  };
+
+  assert.equal((await server.rpc('delete_user_account', { p_user_id: user })).error, null);
+  assert.deepEqual(await operation(orphaned.id), [{ state: 'awaiting_upload', title: null }], 'kept so the file can be removed, without the user\'s words');
+  assert.deepEqual(await operation(others.id), [{ state: 'awaiting_upload', title: RECORDING_TITLE }], 'another person\'s recording is untouched');
+  assert.equal(await inStorage(orphaned.objectPath), true);
+
+  // First pass: the worker sees that the recording belongs to nothing any more and marks it for removal.
+  // Second pass: it removes the file and reports the job done.
+  await runRecordingRecoveryWorker(server, { limit: 20 });
+  await db.query(`UPDATE recording_private.operations SET next_attempt_at = now() - interval '1 minute' WHERE id = $1`, [orphaned.id]);
+  await runRecordingRecoveryWorker(server, { limit: 20 });
+
+  // (The worker may also finish jobs left by the tests above; only these two files matter here.)
+  assert.ok(removed.includes(`voice-notes/${orphaned.objectPath}`), 'the deleted account\'s file is removed');
+  assert.ok(!removed.includes(`voice-notes/${others.objectPath}`), 'the other person\'s file is not');
+  assert.equal(await inStorage(orphaned.objectPath), false);
+  assert.deepEqual(await whereNamed(user), {}, 'with the file gone, nothing names the deleted account');
+
+  // For somebody who still has an account nothing changes: their recording was published, not removed,
+  // and a finished removal still leaves its marker.
+  assert.equal(await inStorage(others.objectPath), true);
+  assert.equal((await operation(others.id))[0].state, 'published');
+  await asUser(db, survivor, (tx) => tx.query('DELETE FROM public.voice_notes WHERE recording_operation_id = $1', [others.id]));
+  await db.query(`UPDATE recording_private.operations SET next_attempt_at = now() - interval '1 minute' WHERE id = $1`, [others.id]);
+  await runRecordingRecoveryWorker(server, { limit: 20 });
+  assert.deepEqual(await operation(others.id), [{ state: 'deleted', title: RECORDING_TITLE }]);
 });
 
 test('only the server can delete an account, and only the one it names', async () => {
