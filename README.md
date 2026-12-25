@@ -298,16 +298,18 @@ Open [http://localhost:3000](http://localhost:3000).
 
 Users can block another user (posts, comments, friend requests, direct messages and room invitations stop in both directions) and report a post, a comment, a received message or a user. Blocked users are listed in Settings, under Privacy.
 
-There is no moderator screen yet. Reports are read by the owner in the Supabase dashboard (or with the service role):
+Reports are read on the **Reports screen**: Settings, Privacy, "Open reports" (`/settings/reports`). It lists open reports with the reported text and closes one in three ways: remove the content (the post, comment or message is deleted and every open report about it is closed), mark it as handled, or dismiss it. The link and the data are only for moderators.
+
+A moderator is a row in `public.moderators`. Add or remove one in the Supabase SQL editor; there is no way to become a moderator from the app:
 
 ```sql
-SELECT created_at, target_type, reason, details, snapshot, reported_user_id
-FROM public.content_reports
-WHERE status = 'open'
-ORDER BY created_at;
+INSERT INTO public.moderators (user_id) SELECT id FROM auth.users WHERE email = 'person@example.com';
+DELETE FROM public.moderators WHERE user_id = (SELECT id FROM auth.users WHERE email = 'person@example.com');
 ```
 
-`snapshot` is a copy of the reported text, taken by the database when the report was made, so it remains after the original is deleted. After handling a report, set its `status` to `reviewed`, `actioned` or `dismissed` and fill in `resolved_at`.
+The screen talks to `/api/moderation/reports`, which checks that table on every request and only then uses the service role. `snapshot` is a copy of the reported text, taken by the database when the report was made, so it remains after the original is deleted. To act against an account (not only one item), ban or delete the user in the Supabase dashboard, then mark the report as handled.
+
+`.github/workflows/reports-check.yml` runs once a day and turns red while a report is open, so GitHub emails the repository owner. Its log says only that reports are waiting.
 
 ### Legal pages
 

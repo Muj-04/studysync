@@ -1,9 +1,11 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { Check } from 'lucide-react';
 import { getUserSettings, saveUserSettings } from '@/lib/supabase/db';
 import { getBlockedUsers, unblockUser, type BlockedUser } from '@/lib/supabase/safety';
+import { isModerator } from '@/lib/supabase/moderation';
 import { FieldLabel, SectionTitle, SubLabel, PrimaryBtn } from './controls';
 
 export function PrivacySection() {
@@ -15,6 +17,14 @@ export function PrivacySection() {
   const [blocked, setBlocked] = useState<BlockedUser[] | 'failed' | null>(null);
   const [unblocking, setUnblocking] = useState<string | null>(null);
   const [unblockFailed, setUnblockFailed] = useState(false);
+  // Shown only to the people listed as moderators in the database.
+  const [moderator, setModerator] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    isModerator().then((yes) => { if (current) setModerator(yes); });
+    return () => { current = false; };
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -132,6 +142,23 @@ export function PrivacySection() {
           {unblockFailed && <p role="alert" style={{ margin: '10px 0 0', fontSize: 13, color: 'var(--red)' }}>{t('bl_unblock_failed')}</p>}
         </div>
       </div>
+
+      {moderator && (
+        <div style={{ marginBottom: 28 }}>
+          <FieldLabel>Moderation</FieldLabel>
+          <SubLabel>Reports made by users. Only moderators see this.</SubLabel>
+          <Link
+            href="/settings/reports"
+            style={{
+              display: 'inline-flex', alignItems: 'center', height: 34, padding: '0 14px', marginTop: 14,
+              borderRadius: 4, background: 'var(--bg-elevated)', border: '1px solid var(--border)',
+              color: 'var(--text-1)', fontSize: 12.5, fontWeight: 600, textDecoration: 'none',
+            }}
+          >
+            Open reports
+          </Link>
+        </div>
+      )}
     </div>
   );
 }
