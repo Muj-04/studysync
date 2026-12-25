@@ -13,9 +13,8 @@ import {
   seedTwoFingerGesture,
 } from '@/lib/touchGestures';
 import TextNotesLayer from './TextNotesLayer';
+import { BLANK_PAGE_H as PAGE_H, BLANK_PAGE_W as PAGE_W, BLANK_PICTURE_SCALE } from '@/lib/blankPagePicture';
 
-const PAGE_W = 816;
-const PAGE_H = 1056;
 const MIN_IMG = 40;
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 2.0;
@@ -221,17 +220,19 @@ const BlankPageCanvas = forwardRef<DrawingCanvasHandle, Props>(
       const container = containerRef.current;
       if (!canvas || !container) return;
 
-      const dpr = window.devicePixelRatio || 1;
       const { w: cssW, h: cssH } = computeCss(container.getBoundingClientRect().width, zoomRef.current);
 
-      canvas.width  = PAGE_W * dpr;
-      canvas.height = PAGE_H * dpr;
+      // The canvas is the saved picture, so it has the saved size on every
+      // screen. Sized by the screen's pixel density, a laptop saved the page
+      // at half the size an iPad had drawn it at.
+      canvas.width  = PAGE_W * BLANK_PICTURE_SCALE;
+      canvas.height = PAGE_H * BLANK_PICTURE_SCALE;
       canvas.style.width  = `${cssW}px`;
       canvas.style.height = `${cssH}px`;
       setCssDims({ w: cssW, h: cssH });
 
       const ctx = canvas.getContext('2d')!;
-      ctx.scale(dpr, dpr);
+      ctx.scale(BLANK_PICTURE_SCALE, BLANK_PICTURE_SCALE);
       ctx.clearRect(0, 0, PAGE_W, PAGE_H);
 
       sentData.current = [];

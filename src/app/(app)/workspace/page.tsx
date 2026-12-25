@@ -499,7 +499,7 @@ export default function WorkspacePage() {
 
       // Seed voice notes fetched with the canonical docId — happens after ID resolution
       // so documentId always matches and pageNumber is already normalized to number
-      seedVoiceNotes(remoteVoiceNotes);
+      seedVoiceNotes(remoteVoiceNotes, canonicalId);
 
       // Page image annotations
       if (Object.keys(remotePageImages).length > 0) {

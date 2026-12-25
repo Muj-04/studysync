@@ -10,6 +10,7 @@ import type { RoomStrokePayload } from '@/lib/supabase/db';
 import { clampZoom } from './PDFViewer';
 import { createTouchDrawing, type TouchDrawing, type TouchStep } from '@/lib/penInput';
 import { compactDrawing, compactPoints, EMPTY_DRAWING, parseDrawing, renderDrawing, serializeDrawing, withStroke, type StrokeTool, type VectorDrawing } from '@/lib/vectorDrawing';
+import { BLANK_PAGE_RATIO, BLANK_PICTURE_H, BLANK_PICTURE_W, paintStrokeOnPicture } from '@/lib/blankPagePicture';
 import {
   createTwoFingerGestureState,
   handleTwoFingerPanZoom,
@@ -314,6 +315,20 @@ const ScrollPageItem = memo(function ScrollPageItem({
   const drawingRef = useRef<VectorDrawing>(EMPTY_DRAWING);
   const lastEmittedRef = useRef<string | undefined>(undefined);
   const lastEmittedBlankRef = useRef<string | undefined>(undefined);
+  // Blank pages (workspace): the saved picture has one size everywhere
+  // (lib/blankPagePicture). The canvas on screen is as large as the panel and
+  // zoom make it, so it is only a view. Each stroke is repeated on a full-size
+  // copy, and that copy is what gets saved.
+  // - blankImageRef: the saved picture, decoded.
+  // - blankPictureRef: the full-size copy, made when the first stroke ends.
+  // - blankLoadingRef: the saved picture is still being decoded; a stroke
+  //   started now would be saved without it.
+  // - blankLoadRef: counts loads, so a late decode of an older picture is dropped.
+  const blankImageRef = useRef<HTMLImageElement | null>(null);
+  const blankPictureRef = useRef<HTMLCanvasElement | null>(null);
+  const blankLoadingRef = useRef(false);
+  const blankLoadRef = useRef(0);
+  const blankLoadedRef = useRef(false);
   const paintDrawing = useCallback(() => {
     function run() {
       const ctx = drawCanvasRef.current?.getContext('2d');
@@ -493,17 +508,30 @@ const ScrollPageItem = memo(function ScrollPageItem({
   // synthetic dimensions (no PDF render produces cssDims for blank pages).
   // Re-runs when savedBlankDrawing (PNG mode) or strokes (event mode) reset.
   useEffect(() => {
+    if (vp.type === 'blank' && !nearViewport) {
+      // Far from the screen the canvas is gone. Let go of the decoded picture
+      // and the full-size copy too; the saved picture is loaded again when the
+      // page comes back.
+      blankLoadRef.current += 1;
+      blankLoadedRef.current = false;
+      blankLoadingRef.current = false;
+      blankImageRef.current = null;
+      blankPictureRef.current = null;
+    }
     if (vp.type !== 'blank' || !nearViewport || containerWidth < 10) return;
     const drawCanvas = drawCanvasRef.current;
     if (!drawCanvas) return;
     const dpr = window.devicePixelRatio || 1;
     const w = containerWidth * zoom;
-    const h = w * 1.414;
+    const h = w * BLANK_PAGE_RATIO;
     const width = Math.round(w * dpr), height = Math.round(h * dpr);
     const sameSize = drawCanvas.width === width && drawCanvas.height === height
       && canvasDimsRef.current?.w === w && canvasDimsRef.current?.h === h;
+    // The picture this page already holds: loaded earlier, or its own save
+    // coming back through the props.
+    const held = blankLoadedRef.current && savedBlankDrawing === lastEmittedBlankRef.current;
     // Our own save coming back: the canvas already shows it (no flicker).
-    if (!strokeMode && sameSize && savedBlankDrawing === lastEmittedBlankRef.current) return;
+    if (!strokeMode && sameSize && held) return;
     canvasDimsRef.current = { w, h };
     if (!sameSize) {
       drawCanvas.width = width;
@@ -514,8 +542,8 @@ const ScrollPageItem = memo(function ScrollPageItem({
     const ctx = drawCanvas.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    lastEmittedBlankRef.current = savedBlankDrawing;
     if (strokeMode) {
+      lastEmittedBlankRef.current = savedBlankDrawing;
       appliedStrokeIdsRef.current = new Set();
       if (strokes && strokes.length > 0) {
         for (const s of strokes) {
@@ -525,10 +553,34 @@ const ScrollPageItem = memo(function ScrollPageItem({
           appliedStrokeIdsRef.current.add(s.id);
         }
       }
-    } else if (savedBlankDrawing) {
-      const img = new Image();
-      img.onload = () => ctx.drawImage(img, 0, 0, w, h);
-      img.src = savedBlankDrawing;
+    } else if (held) {
+      // The same picture at a new size (zoom, panel width): show it again from
+      // what is already in memory. While it is still being decoded, the load
+      // below paints it at the size the canvas has by then.
+      const source = blankPictureRef.current ?? blankImageRef.current;
+      if (source) ctx.drawImage(source, 0, 0, w, h);
+    } else {
+      // A picture from somewhere else: the first load, another device, undo
+      // or clear. It replaces the full-size copy.
+      const load = ++blankLoadRef.current;
+      lastEmittedBlankRef.current = savedBlankDrawing;
+      blankLoadedRef.current = true;
+      blankImageRef.current = null;
+      blankPictureRef.current = null;
+      blankLoadingRef.current = Boolean(savedBlankDrawing);
+      if (savedBlankDrawing) {
+        const img = new Image();
+        img.onload = () => {
+          if (blankLoadRef.current !== load) return;
+          blankImageRef.current = img;
+          blankLoadingRef.current = false;
+          const dims = canvasDimsRef.current;
+          const target = drawCanvasRef.current?.getContext('2d');
+          if (target && dims) target.drawImage(img, 0, 0, dims.w, dims.h);
+        };
+        img.onerror = () => { if (blankLoadRef.current === load) blankLoadingRef.current = false; };
+        img.src = savedBlankDrawing;
+      }
     }
     isDrawing.current = false;
     lastPos.current = null;
@@ -576,16 +628,32 @@ const ScrollPageItem = memo(function ScrollPageItem({
     };
   };
 
-  const saveCanvas = useCallback(() => {
-    const drawCanvas = drawCanvasRef.current;
-    if (!drawCanvas) return;
-    if (vp.type === 'blank' && onSaveBlankDrawing) {
-      // Blank pages still save a picture of the page.
-      const data = drawCanvas.toDataURL('image/png');
-      lastEmittedBlankRef.current = data;
-      onSaveBlankDrawing(vp.blankPage.id, data);
+  // Blank pages still save a picture of the page: the full-size copy with
+  // the finished stroke added, never the canvas on screen.
+  const saveBlankStroke = (points: Array<{ x: number; y: number }>, lineEnd: { x: number; y: number } | null) => {
+    const dims = canvasDimsRef.current;
+    if (vp.type !== 'blank' || !onSaveBlankDrawing || !dims) return;
+    let picture = blankPictureRef.current;
+    if (!picture) {
+      // (`document` is this viewer's PDF here, hence window.document.)
+      picture = window.document.createElement('canvas');
+      picture.width = BLANK_PICTURE_W;
+      picture.height = BLANK_PICTURE_H;
+      const saved = blankImageRef.current;
+      if (saved) picture.getContext('2d')?.drawImage(saved, 0, 0, BLANK_PICTURE_W, BLANK_PICTURE_H);
     }
-  }, [onSaveBlankDrawing, vp]);
+    const pictureCtx = picture.getContext('2d');
+    if (!pictureCtx) return;
+    const marked = paintStrokeOnPicture(pictureCtx, dims, { line: tool === 'line', points, lineEnd },
+      (target) => applyCtx(target, tool, penType, color, strokeSize));
+    if (!marked) return;
+    blankPictureRef.current = picture;
+    blankImageRef.current = null;
+    const data = picture.toDataURL('image/png');
+    lastEmittedBlankRef.current = data;
+    blankLoadedRef.current = true;
+    onSaveBlankDrawing(vp.blankPage.id, data);
+  };
 
   // PDF pages: add the finished stroke to the drawing and save it.
   const commitPdfStroke = (strokeTool: StrokeTool, points: Array<{ x: number; y: number }>) => {
@@ -617,6 +685,9 @@ const ScrollPageItem = memo(function ScrollPageItem({
     const drawCanvas = drawCanvasRef.current;
     const ctx = drawCanvas?.getContext('2d');
     if (!drawCanvas || !ctx || !canvasDimsRef.current) return;
+    // The saved picture of this blank page is still being decoded (a few
+    // milliseconds). A stroke started now would be saved without it.
+    if (vp.type === 'blank' && !strokeMode && blankLoadingRef.current) return;
     isDrawing.current = true;
     lastPos.current = pos;
     // Points of this stroke: room stroke events, and PDF pages' saved strokes.
@@ -746,9 +817,11 @@ const ScrollPageItem = memo(function ScrollPageItem({
       if (tool === 'pen' || tool === 'eraser' || tool === 'line') commitPdfStroke(tool, points);
       return;
     }
+    const points = currentStrokePointsRef.current.slice();
+    const lineEnd = lineEndPosRef.current;
     currentStrokePointsRef.current = [];
     lineEndPosRef.current = null;
-    saveCanvas();
+    saveBlankStroke(points, lineEnd);
   };
 
   const canDrawNow =
@@ -763,7 +836,7 @@ const ScrollPageItem = memo(function ScrollPageItem({
   // Only used after height is established to prevent layout shifts
   const isVirtualized = !nearViewport && (vp.type === 'blank' || cssDims !== null);
   if (isVirtualized) {
-    const vh = vp.type === 'blank' ? pageW * 1.414 : cssDims!.h;
+    const vh = vp.type === 'blank' ? pageW * BLANK_PAGE_RATIO : cssDims!.h;
     const bg = vp.type === 'blank'
       ? (vp.blankPage.bgTheme === 'dark' ? '#1e1e2e' : '#ffffff')
       : '#fff';
@@ -778,7 +851,7 @@ const ScrollPageItem = memo(function ScrollPageItem({
 
   if (vp.type === 'blank') {
     const isDark = vp.blankPage.bgTheme === 'dark';
-    const blankH = pageW * 1.414;
+    const blankH = pageW * BLANK_PAGE_RATIO;
     return (
       <div ref={outerRef} style={{
         position: 'relative',
