@@ -1,3 +1,5 @@
+import { hasStylus } from '@/lib/penInput';
+
 export interface TwoFingerGestureState {
   lastCenterX: number | null;
   lastCenterY: number | null;
@@ -25,6 +27,9 @@ function readTouchPair(e: TouchEvent) {
   if (e.touches.length !== 2) return null;
   const a = e.touches[0];
   const b = e.touches[1];
+  // A pencil and the palm of the hand that holds it are not a two-finger
+  // gesture: the page must not move while someone writes.
+  if (hasStylus([a, b])) return null;
   const centerX = (a.clientX + b.clientX) / 2;
   const centerY = (a.clientY + b.clientY) / 2;
   const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
