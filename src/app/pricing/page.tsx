@@ -16,8 +16,8 @@ import { openBillingPortal } from '@/lib/billing/openPortal';
 type Plan = 'free' | 'premium' | 'pro';
 
 const FREE_FEATURE_KEYS = ['price_free_f1','price_free_f2','price_free_f3','price_free_f4','price_free_f5','price_free_f6','price_free_f7'] as const;
-const PREMIUM_FEATURE_KEYS = ['price_prem_f1','price_prem_f2','price_prem_f3','price_prem_f4','price_prem_f5','price_prem_f6','price_prem_f7','price_prem_f8'] as const;
-const PRO_FEATURE_KEYS = ['price_pro_f1','price_pro_f2','price_pro_f3','price_pro_f4','price_pro_f5','price_pro_f6','price_pro_f7'] as const;
+const PREMIUM_FEATURE_KEYS = ['price_prem_f1','price_prem_f2','price_prem_f3','price_prem_f4','price_prem_f5','price_prem_f6','price_prem_f7'] as const;
+const PRO_FEATURE_KEYS = ['price_pro_f1','price_pro_f2','price_pro_f3','price_pro_f4','price_pro_f5'] as const;
 
 function useAnimatedPrice(target: number, duration = 380) {
   const [display, setDisplay] = useState(target);
